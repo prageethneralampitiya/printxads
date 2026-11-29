@@ -1,6 +1,6 @@
 import type { Option, Product } from "@/data/products";
 
-export type Selection = { sizeId: string; materialId: string; finishId: string; quantity: number };
+export type Selection = { sizeId: string; colorId?: string; materialId: string; finishId: string; quantity: number };
 export type Estimate = { unitMinor: number; subtotalMinor: number; discountPct: number; totalMinor: number };
 
 const find = (list: Option[], id: string) => list.find((o) => o.id === id);
@@ -22,11 +22,15 @@ export function estimate(product: Product, sel: Selection): Estimate | null {
   const size = find(product.sizes, sel.sizeId);
   const material = find(product.materials, sel.materialId);
   const finish = find(product.finishes, sel.finishId);
+  const color = product.colors?.length && sel.colorId ? find(product.colors, sel.colorId) : undefined;
   if (!size || !material || !finish) return null;
+  if (product.colors?.length && sel.colorId && !color) return null;
   if (!Number.isInteger(sel.quantity) || sel.quantity < product.minQty || sel.quantity > 100000) return null;
 
   const unitMinor = Math.round(
-    product.baseUnitMinor * (size.factor ?? 1) * (material.factor ?? 1) + (finish.addPerUnitMinor ?? 0),
+    product.baseUnitMinor * (size.factor ?? 1) * (material.factor ?? 1) * (color?.factor ?? 1) +
+      (finish.addPerUnitMinor ?? 0) +
+      (color?.addPerUnitMinor ?? 0),
   );
   const subtotalMinor = unitMinor * sel.quantity;
   const pct = discountPct(sel.quantity);

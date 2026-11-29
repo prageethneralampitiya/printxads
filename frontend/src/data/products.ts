@@ -1,4 +1,4 @@
-export type Option = { id: string; label: string; factor?: number; addPerUnitMinor?: number };
+export type Option = { id: string; label: string; factor?: number; addPerUnitMinor?: number; hex?: string };
 
 export type Product = {
   slug: string;
@@ -9,6 +9,7 @@ export type Product = {
   minQty: number;
   quantities: number[];
   sizes: Option[];
+  colors?: Option[];
   materials: Option[];
   finishes: Option[];
   proofRequired: boolean;

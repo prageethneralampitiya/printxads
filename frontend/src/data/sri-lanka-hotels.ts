@@ -1,0 +1,42 @@
+export interface SriLankaHotel {
+  name: string;
+  city: string;
+}
+
+export const SRI_LANKA_HOTELS: SriLankaHotel[] = [
+  { name: "Shangri-La Colombo", city: "Colombo 02" },
+  { name: "Galle Face Hotel", city: "Colombo 03" },
+  { name: "Cinnamon Grand Colombo", city: "Colombo 03" },
+  { name: "Cinnamon Lakeside Colombo", city: "Colombo 02" },
+  { name: "The Kingsbury Hotel", city: "Colombo 01" },
+  { name: "Hilton Colombo", city: "Colombo 01" },
+  { name: "Taj Samudra Colombo", city: "Colombo 03" },
+  { name: "Mövenpick Hotel Colombo", city: "Colombo 03" },
+  { name: "Marino Beach Colombo", city: "Colombo 03" },
+  { name: "Mount Lavinia Hotel", city: "Mount Lavinia" },
+  { name: "Waters Edge", city: "Battaramulla" },
+  { name: "Earl's Regency Hotel", city: "Kandy" },
+  { name: "The Grand Kandyan Hotel", city: "Kandy" },
+  { name: "Mahaweli Reach Hotel", city: "Kandy" },
+  { name: "Cinnamon Citadel Kandy", city: "Kandy" },
+  { name: "Seethawaka Regency", city: "Avissawella" },
+  { name: "Jetwing Blue", city: "Negombo" },
+  { name: "Jetwing Beach", city: "Negombo" },
+  { name: "Jetwing Lagoon", city: "Negombo" },
+  { name: "Heritance Negombo", city: "Negombo" },
+  { name: "Jetwing Lighthouse", city: "Galle" },
+  { name: "Amari Galle", city: "Galle" },
+  { name: "Heritance Ahungalla", city: "Ahungalla" },
+  { name: "Anantara Kalutara Resort", city: "Kalutara" },
+  { name: "Avani Kalutara Resort", city: "Kalutara" },
+  { name: "Heritance Kandalama", city: "Dambulla" },
+  { name: "Shangri-La Hambantota", city: "Hambantota" },
+  { name: "Grand Hotel Nuwara Eliya", city: "Nuwara Eliya" },
+  { name: "Rangiri Luuv Restaurant", city: "Dambulla" },
+  { name: "Araliya Green Hills", city: "Nuwara Eliya" },
+  { name: "Amaya Lake", city: "Dambulla" },
+  { name: "Citrus Waskaduwa", city: "Waskaduwa" },
+  { name: "Blue Water Hotel", city: "Wadduwa" },
+  { name: "Avenra Garden Hotel", city: "Negombo" },
+  { name: "Wet Water Resort", city: "Gampaha" },
+];

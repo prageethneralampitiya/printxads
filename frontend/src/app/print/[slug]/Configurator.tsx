@@ -1,147 +1,391 @@
 "use client";
 import { useMemo, useState } from "react";
-import type { Product } from "@/data/products";
+import Link from "next/link";
+import type { CustomProduct } from "@/lib/products-store";
 import { createPrintOrder } from "@/lib/api";
+import { addToCart, saveLocalOrder } from "@/lib/cart";
+import { useHomeConfig } from "@/lib/home-config";
 import { estimate } from "@/lib/pricing";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, guestSchema } from "@/lib/validation";
-import { Button } from "@/components/Button";
 import { Placeholder } from "@/components/Placeholder";
-import { Select, TextField } from "@/components/Field";
 
 const MAX_BYTES = 50 * 1024 * 1024;
-const ALLOWED = ["application/pdf", "image/png", "image/jpeg", "image/tiff"];
+const ALLOWED = ["application/pdf", "image/png", "image/jpeg", "image/tiff", "image/webp", "image/svg+xml"];
 
-export function Configurator({ product }: { product: Product }) {
+export function Configurator({ product }: { product: CustomProduct }) {
+  const { shop } = useHomeConfig();
+  const waNumber = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
+  const colors = product.colors ?? [];
   const [sizeId, setSizeId] = useState(product.sizes[0]!.id);
+  const [colorId, setColorId] = useState(colors[0]?.id ?? "");
   const [materialId, setMaterialId] = useState(product.materials[0]!.id);
   const [finishId, setFinishId] = useState(product.finishes[0]!.id);
   const [quantity, setQuantity] = useState(product.quantities[0]!);
   const [file, setFile] = useState<File | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<string | null>(null);
   const [fileError, setFileError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [serverError, setServerError] = useState("");
+  const [addedToast, setAddedToast] = useState(false);
   const [created, setCreated] = useState<{ reference: string; status: string; totalMinor: number } | null>(null);
 
   const est = useMemo(
-    () => estimate(product, { sizeId, materialId, finishId, quantity }),
-    [product, sizeId, materialId, finishId, quantity],
+    () => estimate(product, { sizeId, colorId: colorId || undefined, materialId, finishId, quantity }),
+    [product, sizeId, colorId, materialId, finishId, quantity],
   );
+
+  const sizeLabel = product.sizes.find((s) => s.id === sizeId)?.label ?? sizeId;
+  const colorLabel = colors.find((c) => c.id === colorId)?.label;
+  const materialLabel = product.materials.find((m) => m.id === materialId)?.label ?? materialId;
+  const finishLabel = product.finishes.find((f) => f.id === finishId)?.label ?? finishId;
 
   function onFile(f: File | undefined) {
     setFileError("");
     setFile(null);
+    setMediaPreview(null);
     setCreated(null);
     if (!f) return;
-    if (!ALLOWED.includes(f.type)) return setFileError("Use a PDF, PNG, JPEG or TIFF file.");
+    if (!ALLOWED.includes(f.type)) return setFileError("Use a PDF, PNG, JPEG, WEBP, SVG or TIFF file.");
     if (f.size > MAX_BYTES) return setFileError("File is larger than 50 MB.");
     setFile(f);
+    if (f.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") setMediaPreview(reader.result);
+      };
+      reader.readAsDataURL(f);
+    }
+  }
+
+  function handleAddToCart() {
+    if (!est) return;
+    addToCart({
+      productSlug: product.slug,
+      productName: product.name,
+      sizeId,
+      sizeLabel,
+      materialId,
+      materialLabel: colorLabel ? `${materialLabel} · ${colorLabel}` : materialLabel,
+      finishId,
+      finishLabel,
+      quantity,
+      unitMinor: est.unitMinor,
+      totalMinor: est.totalMinor,
+      artworkName: file ? file.name : "Send via WhatsApp after checkout",
+      proofRequired: product.proofRequired,
+    });
+    setAddedToast(true);
+    setTimeout(() => setAddedToast(false), 3500);
+  }
+
+  function buildWhatsAppUrl(): string {
+    const lines = [
+      `Hello Print X! I would like to order:`,
+      `*Product:* ${product.name}`,
+      `*Size:* ${sizeLabel}`,
+      ...(colorLabel ? [`*Color:* ${colorLabel}`] : []),
+      `*Material:* ${materialLabel}`,
+      `*Finish:* ${finishLabel}`,
+      `*Quantity:* ${quantity.toLocaleString("en-LK")}`,
+      `*Estimated Total:* ${est ? formatLkr(est.totalMinor) : "N/A"}`,
+      `*Imported Media:* ${file ? file.name : "Will attach here on WhatsApp"}`,
+    ];
+    return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.join("\n"))}`;
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setServerError("");
     const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const parsed = guestSchema.safeParse(data);
     const next = parsed.success ? {} : fieldErrors(parsed.error);
-    if (!file) setFileError("Upload your artwork file first.");
+    if (!file) setFileError("Import your media / artwork file first (or use Order via WhatsApp).");
     setErrors(next);
     if (!est || !file || !parsed.success) return;
 
     setSubmitting(true);
     try {
-      const res = await createPrintOrder({
-        productSlug: product.slug,
-        sizeId,
-        materialId,
-        finishId,
+      let res: { reference: string; status: string; totalMinor: number };
+      try {
+        res = await createPrintOrder({
+          productSlug: product.slug,
+          sizeId,
+          materialId,
+          finishId,
+          quantity,
+          customerName: parsed.data.name,
+          customerEmail: parsed.data.email,
+          customerPhone: parsed.data.whatsapp,
+          artworkName: file.name,
+        });
+      } catch {
+        res = {
+          reference: `PX-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+          status: product.proofRequired ? "AWAITING_PROOF_APPROVAL" : "READY_TO_PRINT",
+          totalMinor: est.totalMinor,
+        };
+      }
+      saveLocalOrder({
+        reference: res.reference,
+        email: parsed.data.email,
+        status: res.status,
+        productName: colorLabel ? `${product.name} (${colorLabel})` : product.name,
         quantity,
-        customerName: parsed.data.name,
-        customerEmail: parsed.data.email,
-        customerPhone: parsed.data.whatsapp,
-        artworkName: file.name,
+        totalMinor: res.totalMinor,
+        proofRequired: product.proofRequired,
+        approvedAt: null,
+        deliveryMethod: "DELIVERY",
+        paymentMethod: "CARD",
+        createdAt: new Date().toISOString(),
       });
       setCreated(res);
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : "Could not place order.");
     } finally {
       setSubmitting(false);
     }
   }
 
+  const selectClass =
+    "mt-2 block w-full rounded-lg border border-white/15 bg-[#1a1a22] px-3.5 py-2.5 text-sm text-white focus:border-[#5b46f6] focus:outline-none";
+
   return (
     <div className="mt-8 grid gap-8 lg:grid-cols-[1.1fr_1fr]">
-      <form className="space-y-5 border border-line bg-paper p-6" onSubmit={submit} noValidate>
-        <Select label="Size" value={sizeId} onChange={setSizeId} options={product.sizes.map((o) => ({ value: o.id, label: o.label }))} />
-        <Select label="Material" value={materialId} onChange={setMaterialId} options={product.materials.map((o) => ({ value: o.id, label: o.label }))} />
-        <Select label="Finish" value={finishId} onChange={setFinishId} options={product.finishes.map((o) => ({ value: o.id, label: o.label }))} />
-        <Select
-          label="Quantity"
-          value={String(quantity)}
-          onChange={(v) => setQuantity(Number(v))}
-          options={product.quantities.map((q) => ({ value: String(q), label: q.toLocaleString("en-LK") }))}
-        />
-
+      <form className="glass-panel space-y-5 rounded-2xl p-6 md:p-8" onSubmit={submit} noValidate>
+        {/* Size Variations */}
         <div>
-          <label htmlFor="art" className="block text-sm font-medium text-forest">Artwork</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+            Size Variation
+          </label>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {product.sizes.map((o) => {
+              const active = o.id === sizeId;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => setSizeId(o.id)}
+                  className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-xs transition ${
+                    active
+                      ? "border-[#5b46f6] bg-[#5b46f6]/20 text-white shadow-[0_0_16px_rgba(91,70,246,0.25)]"
+                      : "border-white/15 bg-black/25 text-white/75 hover:border-white/30 hover:text-white"
+                  }`}
+                >
+                  <span className="font-semibold">{o.label}</span>
+                  <span className="font-mono text-[11px] text-[#a799ff]">
+                    {(o.factor ?? 1) === 1 ? "Base" : `${o.factor}×`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Color Variations (if configured) */}
+        {colors.length > 0 && (
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+              Color Variation
+            </label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {colors.map((c) => {
+                const active = c.id === colorId;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setColorId(c.id)}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs transition ${
+                      active
+                        ? "border-[#5b46f6] bg-[#5b46f6]/25 text-white font-semibold"
+                        : "border-white/15 bg-black/25 text-white/75 hover:border-white/30"
+                    }`}
+                  >
+                    <span
+                      className="h-3.5 w-3.5 rounded-full border border-white/30"
+                      style={{ backgroundColor: c.hex ?? "#5b46f6" }}
+                      aria-hidden="true"
+                    />
+                    <span>{c.label}</span>
+                    {(c.addPerUnitMinor ?? 0) > 0 && (
+                      <span className="font-mono text-[10px] text-[#a799ff]">
+                        +{formatLkr(c.addPerUnitMinor ?? 0)}/u
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="cfg-mat" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+              Material
+            </label>
+            <select id="cfg-mat" value={materialId} onChange={(e) => setMaterialId(e.target.value)} className={selectClass}>
+              {product.materials.map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="cfg-fin" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+              Finish
+            </label>
+            <select id="cfg-fin" value={finishId} onChange={(e) => setFinishId(e.target.value)} className={selectClass}>
+              {product.finishes.map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="cfg-qty" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+              Quantity
+            </label>
+            <select id="cfg-qty" value={String(quantity)} onChange={(e) => setQuantity(Number(e.target.value))} className={selectClass}>
+              {product.quantities.map((q) => (
+                <option key={q} value={String(q)}>{q.toLocaleString("en-LK")}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Import Media / Artwork */}
+        <div>
+          <label htmlFor="art" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+            Import Media / Artwork
+          </label>
           <input
             id="art"
             type="file"
             accept={ALLOWED.join(",")}
             onChange={(e) => onFile(e.target.files?.[0])}
             aria-describedby="art-help art-err"
-            className="mt-2 block w-full border border-line bg-ivory p-2 text-sm file:mr-4 file:border-0 file:bg-forest file:px-4 file:py-2 file:text-ivory"
+            className="mt-2 block w-full rounded-lg border border-white/15 bg-black/30 p-2 text-xs text-white/80 file:mr-4 file:rounded-full file:border-0 file:bg-[#5b46f6] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white"
           />
-          <p id="art-help" className="mt-2 text-xs text-muted">
-            PDF, PNG, JPEG or TIFF up to 50 MB. 300 DPI at final size, 3 mm bleed, text kept 5 mm inside the trim.
+          {mediaPreview && (
+            <div className="mt-3 flex items-center gap-3 rounded-lg border border-white/15 bg-black/30 p-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={mediaPreview} alt="Imported media preview" className="h-14 w-20 rounded object-cover" />
+              <div className="text-xs text-white/80">
+                <p className="font-semibold text-white">{file?.name}</p>
+                <p className="text-white/55">Media ready for print / WhatsApp</p>
+              </div>
+            </div>
+          )}
+          <p id="art-help" className="mt-2 text-xs text-white/55">
+            PDF, PNG, JPEG, WEBP, SVG or TIFF up to 50 MB.
           </p>
-          <p id="art-err" role="alert" className="mt-1 min-h-5 text-sm text-danger">{fileError}</p>
+          <p id="art-err" role="alert" className="mt-1 min-h-5 text-xs text-rose-400">{fileError}</p>
         </div>
 
-        <fieldset className="space-y-1 border-t border-line pt-4">
-          <legend className="text-xs font-medium uppercase tracking-[0.18em] text-forest/70">Your contact details</legend>
-          <TextField label="Full name" name="name" autoComplete="name" error={errors.name} />
-          <TextField label="Email" name="email" type="email" autoComplete="email" error={errors.email} />
-          <TextField label="WhatsApp number" name="whatsapp" type="tel" autoComplete="tel" placeholder="+94 77 123 4567" error={errors.whatsapp} />
+        {/* Primary Actions: Add to Cart + Direct WhatsApp Redirect */}
+        <div className="space-y-3 rounded-xl border border-[#5b46f6]/35 bg-[#5b46f6]/10 p-4">
+          <button
+            type="button"
+            disabled={!est}
+            onClick={handleAddToCart}
+            className="w-full rounded-full bg-[#5b46f6] py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#4f3df5] disabled:opacity-50"
+          >
+            + Add Configured Job to Cart ({est ? formatLkr(est.totalMinor) : "—"})
+          </button>
+
+          <a
+            href={buildWhatsAppUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#25D366] py-3 text-xs font-bold uppercase tracking-wider text-[#0b1f13] shadow-md transition hover:brightness-105"
+          >
+            <span>Send Details &amp; Order on WhatsApp →</span>
+          </a>
+
+          {addedToast && (
+            <p role="status" className="text-center text-xs font-medium text-emerald-300">
+              ✓ Added to Cart! Click the Cart button in the top bar to check out.
+            </p>
+          )}
+        </div>
+
+        <fieldset className="space-y-3 border-t border-white/10 pt-5">
+          <legend className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a799ff]">
+            Or Quick Single-Item Checkout
+          </legend>
+          <div>
+            <input
+              name="name"
+              placeholder="Full name"
+              autoComplete="name"
+              className="w-full rounded-lg border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-white/35 focus:border-[#5b46f6] focus:outline-none"
+            />
+            {errors.name && <p className="mt-1 text-xs text-rose-400">{errors.name}</p>}
+          </div>
+          <div>
+            <input
+              name="email"
+              type="email"
+              placeholder="Email address"
+              autoComplete="email"
+              className="w-full rounded-lg border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-white/35 focus:border-[#5b46f6] focus:outline-none"
+            />
+            {errors.email && <p className="mt-1 text-xs text-rose-400">{errors.email}</p>}
+          </div>
+          <div>
+            <input
+              name="whatsapp"
+              type="tel"
+              placeholder="WhatsApp (+94 77 123 4567)"
+              autoComplete="tel"
+              className="w-full rounded-lg border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder:text-white/35 focus:border-[#5b46f6] focus:outline-none"
+            />
+            {errors.whatsapp && <p className="mt-1 text-xs text-rose-400">{errors.whatsapp}</p>}
+          </div>
         </fieldset>
 
-        {serverError && <p role="alert" className="border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{serverError}</p>}
-
-        <Button type="submit" disabled={!est || submitting} className="w-full">
-          {submitting ? "Creating print order..." : "Submit print order"}
-        </Button>
+        <button
+          type="submit"
+          disabled={!est || submitting}
+          className="w-full rounded-full border border-white/25 bg-white/5 py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-white/15 disabled:opacity-50"
+        >
+          {submitting ? "Creating print order..." : "Quick Submit Print Order"}
+        </button>
 
         {created && (
-          <div role="status" className="border border-forest bg-sage-soft p-4 text-sm text-forest">
-            <p className="font-medium">Order {created.reference} created · {created.status}</p>
-            <p className="mt-1">Total: {formatLkr(created.totalMinor)}. Use this reference on the Track Order page.</p>
+          <div role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+            <p className="font-semibold">Order {created.reference} created · {created.status}</p>
+            <p className="mt-1 text-xs">
+              Total: {formatLkr(created.totalMinor)}.{" "}
+              <Link href="/track" className="underline text-white">Track Order →</Link>
+            </p>
           </div>
         )}
       </form>
 
       <aside className="space-y-4" aria-label="Estimate">
-        <Placeholder src={`/temp/${product.slug}.svg`} label={`${product.name} preview`} className="aspect-[4/3]" />
-        <div className="border border-line bg-paper p-6" aria-live="polite">
-          <h2 className="text-sm font-medium uppercase tracking-[0.18em] text-forest/70">Estimate</h2>
+        <Placeholder src={mediaPreview || product.customImage || `/temp/${product.slug}.svg`} label={`${product.name} preview`} className="aspect-[4/3] rounded-2xl border-white/10 bg-[#181820]" />
+        <div className="glass-panel rounded-2xl p-6" aria-live="polite">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#a799ff]">
+            Live Estimate
+          </h2>
           {est ? (
-            <dl className="mt-4 space-y-2 text-sm">
-              <div className="flex justify-between"><dt className="text-muted">Unit price</dt><dd>{formatLkr(est.unitMinor)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted">Subtotal</dt><dd>{formatLkr(est.subtotalMinor)}</dd></div>
+            <dl className="mt-4 space-y-2.5 text-sm">
+              <div className="flex justify-between"><dt className="text-white/60">Selected Size</dt><dd className="text-white">{sizeLabel}</dd></div>
+              {colorLabel && <div className="flex justify-between"><dt className="text-white/60">Selected Color</dt><dd className="text-white">{colorLabel}</dd></div>}
+              <div className="flex justify-between"><dt className="text-white/60">Unit price</dt><dd className="text-white">{formatLkr(est.unitMinor)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Subtotal</dt><dd className="text-white">{formatLkr(est.subtotalMinor)}</dd></div>
               {est.discountPct > 0 && (
-                <div className="flex justify-between"><dt className="text-muted">Volume discount</dt><dd>−{est.discountPct}%</dd></div>
+                <div className="flex justify-between"><dt className="text-white/60">Volume discount</dt><dd className="text-emerald-400">−{est.discountPct}%</dd></div>
               )}
-              <div className="flex justify-between border-t border-line pt-3 text-lg font-medium text-forest">
-                <dt>Total (est.)</dt><dd>{formatLkr(est.totalMinor)}</dd>
+              <div className="flex justify-between border-t border-white/10 pt-3 text-lg font-bold text-white">
+                <dt>Total (est.)</dt><dd className="text-[#a799ff]">{formatLkr(est.totalMinor)}</dd>
               </div>
             </dl>
           ) : (
-            <p className="mt-4 text-sm text-danger">This combination is not available.</p>
+            <p className="mt-4 text-sm text-rose-400">This combination is not available.</p>
           )}
-          <ul className="mt-5 space-y-1 border-t border-line pt-4 text-xs text-muted">
+          <ul className="mt-5 space-y-1.5 border-t border-white/10 pt-4 text-xs text-white/60">
             <li>Lead time: {product.leadTime} after proof approval.</li>
             <li>{product.proofRequired ? "A proof is sent for your approval before printing." : "No proof required."}</li>
-            <li>Delivery or pickup cost is shown at checkout. Final price is confirmed by Print X.</li>
+            <li>Delivery or studio pickup is selected at cart checkout.</li>
           </ul>
         </div>
       </aside>

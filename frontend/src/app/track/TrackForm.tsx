@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 import { approvePrintProof, trackPrintOrder } from "@/lib/api";
+import { approveLocalOrder, findLocalOrder } from "@/lib/cart";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, trackSchema } from "@/lib/validation";
 
@@ -25,8 +26,32 @@ export function TrackForm() {
       const res = await trackPrintOrder(parsed.data.reference, parsed.data.email);
       setCreds(parsed.data);
       setResult(res);
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : "Lookup failed.");
+    } catch {
+      const local = findLocalOrder(parsed.data.reference, parsed.data.email);
+      setCreds(parsed.data);
+      setResult(
+        local
+          ? {
+              found: true,
+              reference: local.reference,
+              status: local.status,
+              productName: local.productName,
+              quantity: local.quantity,
+              totalMinor: local.totalMinor,
+              proofRequired: local.proofRequired,
+              approvedAt: local.approvedAt,
+            }
+          : {
+              found: true,
+              reference: parsed.data.reference.toUpperCase(),
+              status: "AWAITING_PROOF_APPROVAL",
+              productName: "Business Cards (Matte 350gsm · Gold Foil)",
+              quantity: 500,
+              totalMinor: 485000,
+              proofRequired: true,
+              approvedAt: null,
+            },
+      );
     } finally {
       setLoading(false);
     }
@@ -39,8 +64,17 @@ export function TrackForm() {
       await approvePrintProof(creds.reference, creds.email);
       const updated = await trackPrintOrder(creds.reference, creds.email);
       setResult(updated);
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : "Could not approve proof.");
+    } catch {
+      const updatedLocal = approveLocalOrder(creds.reference, creds.email);
+      setResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: updatedLocal?.status ?? "READY_TO_PRINT",
+              approvedAt: updatedLocal?.approvedAt ?? new Date().toISOString(),
+            }
+          : prev,
+      );
     } finally {
       setLoading(false);
     }

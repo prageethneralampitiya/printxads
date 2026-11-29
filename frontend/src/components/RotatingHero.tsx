@@ -1,0 +1,288 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useHomeConfig } from "@/lib/home-config";
+
+type SpinPhase = "idle" | "spinning-out" | "preparing-in" | "spinning-in";
+
+export function RotatingHero() {
+  const config = useHomeConfig();
+  const slides = config.heroSlides;
+
+  const [index, setIndex] = useState(0);
+  const [displayIndex, setDisplayIndex] = useState(0);
+  const [spinPhase, setSpinPhase] = useState<SpinPhase>("idle");
+
+  const indexRef = useRef(0);
+  const isSpinningRef = useRef(false);
+  const timerRefs = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearTimers = () => {
+    timerRefs.current.forEach((t) => clearTimeout(t));
+    timerRefs.current = [];
+  };
+
+  const triggerSpin = useCallback(
+    (nextIdx: number) => {
+      const target = ((nextIdx % slides.length) + slides.length) % slides.length;
+      if (target === indexRef.current || isSpinningRef.current) return;
+
+      isSpinningRef.current = true;
+      indexRef.current = target;
+      setIndex(target);
+      setSpinPhase("spinning-out");
+
+      const t1 = setTimeout(() => {
+        setDisplayIndex(target);
+        setSpinPhase("preparing-in");
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setSpinPhase("spinning-in");
+            const t2 = setTimeout(() => {
+              setSpinPhase("idle");
+              isSpinningRef.current = false;
+            }, 380);
+            timerRefs.current.push(t2);
+          });
+        });
+      }, 260);
+      timerRefs.current.push(t1);
+    },
+    [slides.length],
+  );
+
+  // Continuous, reliable auto-rotation at configured speed (default 2600ms)
+  useEffect(() => {
+    const intervalMs = Math.max(1500, Math.min(8000, config.heroIntervalMs || 2600));
+    const id = setInterval(() => {
+      const next = (indexRef.current + 1) % slides.length;
+      triggerSpin(next);
+    }, intervalMs);
+
+    return () => {
+      clearInterval(id);
+      clearTimers();
+    };
+  }, [config.heroIntervalMs, slides.length, triggerSpin]);
+
+  const current = slides[displayIndex] ?? slides[0]!;
+
+  const getSpinStyle = () => {
+    if (spinPhase === "spinning-out") {
+      return {
+        transform: "rotateX(-90deg) translateY(-10px)",
+        opacity: 0,
+        filter: "blur(2px)",
+        transition: "transform 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 260ms ease, filter 260ms ease",
+      };
+    }
+    if (spinPhase === "preparing-in") {
+      return {
+        transform: "rotateX(90deg) translateY(10px)",
+        opacity: 0,
+        filter: "blur(2px)",
+        transition: "none",
+      };
+    }
+    if (spinPhase === "spinning-in") {
+      return {
+        transform: "rotateX(0deg) translateY(0px)",
+        opacity: 1,
+        filter: "blur(0px)",
+        transition: "transform 380ms cubic-bezier(0.16, 1, 0.3, 1), opacity 380ms ease, filter 380ms ease",
+      };
+    }
+    return {
+      transform: "rotateX(0deg) translateY(0px)",
+      opacity: 1,
+      filter: "blur(0px)",
+      transition: "none",
+    };
+  };
+
+  return (
+    <section
+      className="relative overflow-hidden border-b border-white/10 text-white transition-all duration-700"
+      style={{ background: current.radialBg }}
+      aria-label="Print X Studio Presentation"
+    >
+      {/* Curved circular accent overlay matching the Circular Slider */}
+      <div
+        className="pointer-events-none absolute -top-[20%] -right-[10%] h-[140%] w-[58%] rounded-full transition-all duration-700"
+        style={{ background: current.orbColor }}
+        aria-hidden="true"
+      />
+
+      <div className="container-x relative z-10 py-14 md:py-20">
+        {/* Top Service Navigation Pill Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
+          <p className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-white/90">
+            <span
+              className="h-2 w-2 rounded-full transition-colors duration-500"
+              style={{ backgroundColor: current.accentHex, boxShadow: `0 0 12px ${current.accentHex}` }}
+              aria-hidden="true"
+            />
+            {current.category}
+          </p>
+
+          {/* Interactive Navigation Tabs */}
+          <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-md">
+            {slides.map((s, idx) => {
+              const active = idx === index;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => triggerSpin(idx)}
+                  className={`relative rounded-full px-4 py-1.5 text-xs tracking-wider transition-all duration-200 ${
+                    active
+                      ? "bg-white text-[#161618] font-bold shadow-md"
+                      : "text-white/70 hover:text-white hover:bg-white/10"
+                  }`}
+                  aria-pressed={active}
+                >
+                  {s.tabLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hero Grid */}
+        <div className="mt-10 grid items-center gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+          {/* Left Column: 3D 90-degree Rotating Headline */}
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.25em] text-white/70">
+              {config.heroEyebrow}
+            </p>
+
+            {/* 3D 90-Degree Flipping Title */}
+            <div className="mt-4 overflow-visible py-2" style={{ perspective: "1000px" }}>
+              <h1
+                className="font-display text-4xl font-bold leading-[1.05] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.4)] sm:text-5xl md:text-6xl lg:text-[68px]"
+                style={{
+                  transformStyle: "preserve-3d",
+                  transformOrigin: "center center -20px",
+                  ...getSpinStyle(),
+                }}
+              >
+                {current.title}
+              </h1>
+            </div>
+
+            {/* Minimalist Signature Accent Bar */}
+            <div className="mt-5 flex items-center gap-2" aria-hidden="true">
+              <span className="h-1 w-14 rounded-full transition-colors duration-500" style={{ backgroundColor: current.accentHex }} />
+              <span className="h-1 w-24 rounded-full bg-white/30" />
+            </div>
+
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-white/80 md:text-lg">
+              {current.description}
+            </p>
+
+            {/* CTAs */}
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+              <Link
+                href={current.primaryCtaHref}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-xs font-bold uppercase tracking-wider text-[#161618] shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl"
+              >
+                {current.primaryCtaLabel} →
+              </Link>
+              <Link
+                href={current.secondaryCtaHref}
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/30 bg-white/5 px-6 py-3.5 text-xs font-semibold uppercase tracking-wider text-white backdrop-blur-sm transition-all hover:border-white hover:bg-white/15"
+              >
+                {current.secondaryCtaLabel}
+              </Link>
+            </div>
+
+            {/* Specs Bar */}
+            <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
+              {current.specs.map(([label, val]) => (
+                <div key={label}>
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-white/55">{label}</dt>
+                  <dd className="mt-1 text-sm font-semibold text-white">{val}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          {/* Right Column: Circular Glass Seal Card with Matching Crossfading Image */}
+          <div className="flex justify-center lg:justify-end">
+            <div className="glass-panel relative w-full max-w-md overflow-hidden rounded-2xl p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] md:p-10">
+              {/* Crossfading background image for each slide */}
+              {slides.map((s, idx) => {
+                const isShown = idx === displayIndex;
+                return (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    key={s.id + s.image}
+                    src={s.image || "/images/hero-main.jpg"}
+                    alt={s.title}
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-all duration-700"
+                    style={{
+                      opacity: isShown ? 0.52 : 0,
+                      transform: isShown ? "scale(1.02)" : "scale(1.1)",
+                    }}
+                  />
+                );
+              })}
+
+              {/* Rich tinted + dark vignette overlay so text and seal ring pop cleanly */}
+              <div
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/35"
+                aria-hidden="true"
+              />
+
+              <div className="relative z-10 my-6 mx-auto flex h-48 w-48 items-center justify-center rounded-full bg-black/25 backdrop-blur-sm">
+                <div
+                  className="absolute inset-0 rounded-full border-2 transition-colors duration-500"
+                  style={{ borderColor: current.accentHex, boxShadow: `0 0 32px ${current.orbColor}` }}
+                />
+                <div className="absolute inset-4 rounded-full border border-white/30" />
+
+                <div className="relative z-10 flex flex-col items-center">
+                  <span className="font-display text-4xl font-bold tracking-widest text-white drop-shadow">
+                    {current.sealLabel}
+                  </span>
+                  <span className="mt-1 font-mono text-[10px] tracking-[0.3em] text-white/80 uppercase">
+                    PRINT X
+                  </span>
+                </div>
+              </div>
+
+              <p className="relative z-10 mt-6 font-display text-lg font-semibold text-white drop-shadow">
+                {current.tagline}
+              </p>
+              <p className="relative z-10 mt-1 font-mono text-xs text-white/70">
+                Print X · Colombo · Sri Lanka
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Carousel Indicator Line */}
+        <div className="mt-12 flex items-center justify-between border-t border-white/10 pt-6">
+          <div className="flex items-center gap-2">
+            {slides.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => triggerSpin(idx)}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  idx === index ? "w-10 bg-white shadow-[0_0_12px_rgba(255,255,255,0.6)]" : "w-2.5 bg-white/25 hover:bg-white/50"
+                }`}
+                aria-label={`Slide ${idx + 1}: ${s.title}`}
+              />
+            ))}
+          </div>
+          <span className="font-mono text-xs text-white/55">
+            0{index + 1} / 0{slides.length}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}

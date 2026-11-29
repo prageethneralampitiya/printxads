@@ -10,9 +10,12 @@ import {
   fetchAllPayments,
 } from "@/lib/admin-api";
 import { formatDate, formatLkr } from "@/lib/format";
+import { loadHomeConfig, saveHomeConfig, useHomeConfig } from "@/lib/home-config";
 import { StatCard, StatusBadge } from "./AdminUi";
 
 export default function AdminDashboardPage() {
+  const { shop } = useHomeConfig();
+  const [logoSavedMsg, setLogoSavedMsg] = useState("");
   const [events, setEvents] = useState<AdminEvent[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [payments, setPayments] = useState<AdminPayment[]>([]);
@@ -55,8 +58,80 @@ export default function AdminDashboardPage() {
 
   const recentBookings = bookings.slice(0, 6);
 
+  function handleQuickLogoUpload(file: File | undefined) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      const current = loadHomeConfig();
+      saveHomeConfig({
+        ...current,
+        shop: { ...current.shop, logoUrl: reader.result },
+      });
+      setLogoSavedMsg("Logo updated across the site!");
+      setTimeout(() => setLogoSavedMsg(""), 3000);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleResetLogo() {
+    const current = loadHomeConfig();
+    saveHomeConfig({
+      ...current,
+      shop: { ...current.shop, logoUrl: "" },
+    });
+    setLogoSavedMsg("Logo reset to default.");
+    setTimeout(() => setLogoSavedMsg(""), 3000);
+  }
+
   return (
     <div className="space-y-8 max-w-7xl">
+      {/* Quick Brand Logo Bar */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-line bg-paper p-4">
+        <div className="flex items-center gap-4">
+          <div className="flex h-12 min-w-16 items-center justify-center rounded-sm border border-line bg-[#161618] px-3">
+            {shop.logoUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={shop.logoUrl} alt={shop.brandName} className="h-8 max-w-[120px] object-contain" />
+            ) : (
+              <span className="font-display text-sm tracking-widest text-white">{shop.brandName}</span>
+            )}
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-forest">Site Brand Logo</p>
+            <p className="text-xs text-muted">
+              {logoSavedMsg || "Upload a PNG or SVG logo to update the header & footer."}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="cursor-pointer rounded-sm bg-accent px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white transition hover:opacity-90">
+            Change Logo
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => handleQuickLogoUpload(e.target.files?.[0])}
+            />
+          </label>
+          {shop.logoUrl && (
+            <button
+              type="button"
+              onClick={handleResetLogo}
+              className="rounded-sm border border-line px-3 py-2 text-xs font-medium text-muted hover:text-forest"
+            >
+              Reset Logo
+            </button>
+          )}
+          <Link
+            href="/admin/customize"
+            className="rounded-sm border border-line px-3 py-2 text-xs font-medium text-forest hover:bg-sage-soft"
+          >
+            Site &amp; Shop Settings →
+          </Link>
+        </div>
+      </section>
+
       <section aria-label="Key metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total Revenue"

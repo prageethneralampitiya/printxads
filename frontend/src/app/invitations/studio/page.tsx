@@ -1,0 +1,1088 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { NilameInvitation, type InvitationEntryType } from "@/components/NilameInvitation";
+import { LuxuryMobileInvitation } from "@/components/LuxuryMobileInvitation";
+import { formatLkr } from "@/lib/format";
+import { useHomeConfig } from "@/lib/home-config";
+import {
+  PLATFORM_TEMPLATES,
+  type InvitationLayoutStyle,
+  type SectionKey,
+  useInvitePlatform,
+} from "@/lib/invite-platform-store";
+import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
+
+type NavView = "overview" | "edit" | "guests" | "rsvp" | "tasks" | "budget";
+
+export default function InvitationStudioPlatformPage() {
+  const { state, setState } = useInvitePlatform();
+  const { user, hydrated } = useUserAuth();
+  const { shop } = useHomeConfig();
+  const waNumber = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
+
+  useEffect(() => {
+    if (user) {
+      syncCachedDataToAccount(user.id);
+    }
+  }, [user, state]);
+
+  const [view, setView] = useState<NavView>("edit");
+  const [expanded, setExpanded] = useState<SectionKey | null>("hero");
+  const [previewKey, setPreviewKey] = useState(0);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Guest form state
+  const [newGuestName, setNewGuestName] = useState("");
+  const [newGuestPhone, setNewGuestPhone] = useState("");
+  const [newGuestParty, setNewGuestParty] = useState("2");
+  const [newGuestTable, setNewGuestTable] = useState("Table 1");
+
+  // Task & Budget form state
+  const [newTask, setNewTask] = useState("");
+  const [newBudgetItem, setNewBudgetItem] = useState("");
+  const [newBudgetEst, setNewBudgetEst] = useState("");
+
+  const daysUntil = Math.max(
+    0,
+    Math.ceil((new Date(state.data.targetDateIso).getTime() - Date.now()) / 86_400_000),
+  );
+
+  const enabledSections = state.sections.reduce<Record<string, boolean>>((acc, s) => {
+    acc[s.id] = s.enabled;
+    return acc;
+  }, {});
+
+  function handleTemplateChange(tplId: string) {
+    const tpl = PLATFORM_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
+    setState({
+      ...state,
+      templateId: tplId,
+      layoutStyle: tpl.layoutStyle,
+      entryType: tpl.entryType,
+      data: {
+        ...state.data,
+        bgFront: tpl.bgFront,
+        bgDetails: tpl.bgDetails,
+        accentColor: tpl.accent,
+        goldColor: tpl.gold,
+      },
+    });
+  }
+
+  function toggleSection(id: SectionKey) {
+    setState({
+      ...state,
+      sections: state.sections.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)),
+    });
+  }
+
+  function moveSection(index: number, dir: -1 | 1) {
+    const nextIdx = index + dir;
+    if (nextIdx < 0 || nextIdx >= state.sections.length) return;
+    const copy = [...state.sections];
+    const [item] = copy.splice(index, 1);
+    copy.splice(nextIdx, 0, item!);
+    setState({ ...state, sections: copy });
+  }
+
+  function handleGalleryUpload(file: File | undefined) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setState({
+          ...state,
+          galleryImages: [...state.galleryImages, reader.result],
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleAddGuest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newGuestName.trim()) return;
+    const token = newGuestName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 14);
+    setState({
+      ...state,
+      guests: [
+        {
+          id: `g-${Date.now()}`,
+          name: newGuestName.trim(),
+          phone: newGuestPhone.trim(),
+          partySize: Math.max(1, Number(newGuestParty) || 1),
+          table: newGuestTable.trim() || "Table 1",
+          rsvp: "PENDING",
+          token: `${token}-${Date.now().toString().slice(-3)}`,
+        },
+        ...state.guests,
+      ],
+    });
+    setNewGuestName("");
+    setNewGuestPhone("");
+  }
+
+  function buildPublishWhatsAppUrl() {
+    const activeNames = state.sections.filter((s) => s.enabled).map((s) => s.label).join(", ");
+    const lines = [
+      `Hello ${shop.brandName}! Please publish my E-Invitation:`,
+      `*Template:* ${PLATFORM_TEMPLATES.find((t) => t.id === state.templateId)?.label ?? state.templateId}`,
+      `*Couple / Hosts:* ${state.data.brideName} & ${state.data.groomName}`,
+      `*Date:* ${state.data.dateLabel}`,
+      `*Venue:* ${state.data.hotelTitle} (${state.data.hotelLocation})`,
+      `*Enabled Sections:* ${activeNames}`,
+      `*Guest Count Listed:* ${state.guests.length} guests`,
+    ];
+    return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.join("\n"))}`;
+  }
+
+  const totalGuests = state.guests.reduce((sum, g) => sum + g.partySize, 0);
+  const acceptedGuests = state.guests.filter((g) => g.rsvp === "ACCEPTED").reduce((sum, g) => sum + g.partySize, 0);
+  const totalEstimated = state.budget.reduce((sum, b) => sum + b.estimatedLkr, 0);
+  const totalPaid = state.budget.reduce((sum, b) => sum + b.paidLkr, 0);
+
+  if (hydrated && !user) {
+    return (
+      <div className="flex min-h-[80vh] items-center justify-center bg-[#f8f7fa] px-4 py-16 text-[#1f2937]">
+        <div className="w-full max-w-md rounded-3xl border border-zinc-200 bg-white p-8 text-center shadow-xl">
+          <span className="inline-block rounded-full bg-rose-100 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#ce2b59]">
+            Account Required
+          </span>
+          <h1 className="mt-3 font-display text-2xl font-bold text-zinc-900">
+            Create an Account to Edit Your Invitation
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-600">
+            Guests can browse templates and use the print cart without an account. Sign in or create a free account to customize, manage guests, and save your invitation.
+          </p>
+          <div className="mt-5 rounded-2xl border border-rose-100 bg-rose-50/70 p-4 text-left text-xs text-zinc-700">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#ce2b59]">
+              Cached Draft Ready to Sync
+            </p>
+            <p className="mt-1 font-semibold text-zinc-900">
+              {state.data.brideName} &amp; {state.data.groomName}
+            </p>
+            <p className="text-zinc-600">
+              {state.data.dateLabel} · {state.data.hotelTitle}
+            </p>
+          </div>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <Link
+              href="/account?next=/invitations/studio"
+              className="w-full rounded-full bg-[#ce2b59] py-3 text-xs font-bold uppercase tracking-widest text-white shadow-md transition hover:bg-[#b02047]"
+            >
+              Create Account / Sign In to Edit →
+            </Link>
+            <Link
+              href="/invitations"
+              className="w-full rounded-full border border-zinc-300 py-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+            >
+              ← Back to Invitation Templates
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f8f7fa] text-[#1f2937]">
+      {/* Top Studio Header Bar */}
+      <div className="border-b border-zinc-200 bg-white px-4 py-3 md:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="rounded-full bg-rose-100 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#ce2b59]">
+              Invitation Edit Platform
+            </span>
+            <span className="text-sm font-semibold text-zinc-800">
+              {state.data.brideName} &amp; {state.data.groomName}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/invitations"
+              className="rounded-full border border-zinc-300 px-4 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+            >
+              ← Back to Templates
+            </Link>
+            <Link
+              href="/i/demo"
+              target="_blank"
+              className="rounded-full bg-[#161618] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#5b46f6]"
+            >
+              Open Live Demo ↗
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Main 3-Column Platform Layout */}
+      <div className="mx-auto grid max-w-[1440px] lg:grid-cols-[240px_1fr_370px]">
+        {/* LEFT SIDEBAR */}
+        <aside className="border-b border-zinc-200 bg-white p-4 lg:min-h-[calc(100vh-7.5rem)] lg:border-b-0 lg:border-r">
+          {/* Countdown Pill */}
+          <div className="mb-6 rounded-xl border border-rose-100 bg-rose-50/70 p-3.5">
+            <div className="flex items-baseline gap-2">
+              <span className="font-display text-2xl font-bold text-[#ce2b59]">{daysUntil}</span>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#ce2b59]">Days Until</p>
+                <p className="text-[11px] text-zinc-600">{state.data.dateLabel}</p>
+              </div>
+            </div>
+          </div>
+
+          <nav className="space-y-5 text-xs">
+            <div>
+              <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                Invitation
+              </p>
+              <ul className="space-y-1">
+                {(
+                  [
+                    ["overview", "Overview"],
+                    ["edit", "Edit invitation"],
+                  ] as [NavView, string][]
+                ).map(([id, label]) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => setView(id)}
+                      className={`w-full rounded-lg px-3 py-2 text-left font-medium transition ${
+                        view === id
+                          ? "bg-rose-50 text-[#ce2b59] font-semibold"
+                          : "text-zinc-600 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                Guest Management
+              </p>
+              <ul className="space-y-1">
+                {(
+                  [
+                    ["guests", `Guest List & Links (${state.guests.length})`],
+                    ["rsvp", "RSVP & Tables"],
+                  ] as [NavView, string][]
+                ).map(([id, label]) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => setView(id)}
+                      className={`w-full rounded-lg px-3 py-2 text-left font-medium transition ${
+                        view === id
+                          ? "bg-rose-50 text-[#ce2b59] font-semibold"
+                          : "text-zinc-600 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                Planning Tools
+              </p>
+              <ul className="space-y-1">
+                {(
+                  [
+                    ["tasks", "Task Checklist"],
+                    ["budget", "Budget Management"],
+                  ] as [NavView, string][]
+                ).map(([id, label]) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => setView(id)}
+                      className={`w-full rounded-lg px-3 py-2 text-left font-medium transition ${
+                        view === id
+                          ? "bg-rose-50 text-[#ce2b59] font-semibold"
+                          : "text-zinc-600 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </nav>
+        </aside>
+
+        {/* CENTER WORKSPACE */}
+        <main className="p-5 md:p-8">
+          {/* VIEW: OVERVIEW */}
+          {view === "overview" && (
+            <div className="space-y-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#ce2b59]">Invitation</p>
+                <h1 className="mt-1 font-display text-3xl font-bold text-zinc-900">Overview</h1>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+                  <p className="text-xs text-zinc-500">Invited Guests</p>
+                  <p className="mt-1 text-2xl font-bold text-zinc-900">{totalGuests}</p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+                  <p className="text-xs text-zinc-500">Confirmed Attending</p>
+                  <p className="mt-1 text-2xl font-bold text-emerald-600">{acceptedGuests}</p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+                  <p className="text-xs text-zinc-500">Active Sections</p>
+                  <p className="mt-1 text-2xl font-bold text-[#ce2b59]">
+                    {state.sections.filter((s) => s.enabled).length} / {state.sections.length}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
+                <h2 className="font-semibold text-zinc-900">Quick Actions</h2>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setView("edit")}
+                    className="rounded-lg bg-[#ce2b59] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Edit Invitation Sections
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("guests")}
+                    className="rounded-lg border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700"
+                  >
+                    Add Guests &amp; Send WhatsApp Links
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW: EDIT INVITATION (Matching screenshot accordion + toggles) */}
+          {view === "edit" && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#ce2b59]">Invitation</p>
+                <h1 className="mt-1 font-display text-3xl font-bold text-zinc-900">Edit invitation</h1>
+              </div>
+
+              {/* Template Selector */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+                <label htmlFor="tpl-select" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Template
+                </label>
+                <select
+                  id="tpl-select"
+                  value={state.templateId}
+                  onChange={(e) => handleTemplateChange(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm font-medium text-zinc-900 focus:border-[#ce2b59] focus:outline-none"
+                >
+                  {PLATFORM_TEMPLATES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      ● {t.label}
+                    </option>
+                  ))}
+                </select>
+
+                {/* Layout Style Selector */}
+                <label htmlFor="layout-style-select" className="mt-4 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Design Layout
+                </label>
+                <select
+                  id="layout-style-select"
+                  value={state.layoutStyle}
+                  onChange={(e) =>
+                    setState({ ...state, layoutStyle: e.target.value as InvitationLayoutStyle })
+                  }
+                  className="mt-2 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm font-medium text-zinc-900 focus:border-[#ce2b59] focus:outline-none"
+                >
+                  <option value="classic">✨ Classic Interactive Entry</option>
+                  <option value="luxury-mobile">👑 Luxury Mobile (Sticky Nav, Arch RSVP &amp; Petals)</option>
+                </select>
+
+                {/* Entry Interaction Selector */}
+                {state.layoutStyle === "classic" && (
+                  <>
+                    <label htmlFor="entry-type-select" className="mt-4 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                      Entry Interaction
+                    </label>
+                    <select
+                      id="entry-type-select"
+                      value={state.entryType}
+                      onChange={(e) =>
+                        setState({ ...state, entryType: e.target.value as InvitationEntryType })
+                      }
+                      className="mt-2 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm font-medium text-zinc-900 focus:border-[#ce2b59] focus:outline-none"
+                    >
+                      <option value="slider">🤝 Slide Bride &amp; Groom Together</option>
+                      <option value="envelope">✉ Tap to Open Envelope</option>
+                      <option value="petal-bloom">🌸 Petal Bloom</option>
+                      <option value="typewriter">⌨ Typewriter Reveal</option>
+                      <option value="wax-seal">🕯 Tap Wax Seal</option>
+                      <option value="scroll-cinematic">🎬 Scroll Cinematic</option>
+                    </select>
+                  </>
+                )}
+                <p className="mt-2 text-[10px] text-zinc-400">
+                  Switch between Classic animated openers and Luxury Mobile (with sticky header, arch gallery &amp; bottom nav).
+                </p>
+              </div>
+
+              <p className="text-center text-xs text-zinc-400">
+                Reorder sections, toggle to show/hide, and click any row to edit details
+              </p>
+
+              {/* Accordion Section Rows */}
+              <div className="space-y-2.5">
+                {state.sections.map((sec, idx) => {
+                  const isOpen = expanded === sec.id;
+                  return (
+                    <div key={sec.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+                      <div className="flex items-center justify-between px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex flex-col text-[10px] leading-none text-zinc-400">
+                            <button
+                              type="button"
+                              onClick={() => moveSection(idx, -1)}
+                              disabled={idx === 0}
+                              title="Move up"
+                              className="hover:text-zinc-800 disabled:opacity-30"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveSection(idx, 1)}
+                              disabled={idx === state.sections.length - 1}
+                              title="Move down"
+                              className="hover:text-zinc-800 disabled:opacity-30"
+                            >
+                              ▼
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpanded(isOpen ? null : sec.id)}
+                            className="text-left text-sm font-semibold text-zinc-800 hover:text-[#ce2b59]"
+                          >
+                            {sec.label}
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setExpanded(isOpen ? null : sec.id)}
+                            className="text-xs text-zinc-400 hover:text-zinc-700"
+                            aria-label={`Expand ${sec.label}`}
+                          >
+                            {isOpen ? "▴" : "▾"}
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={sec.enabled}
+                            onClick={() => toggleSection(sec.id)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
+                              sec.enabled ? "bg-[#ce2b59]" : "bg-zinc-300"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                                sec.enabled ? "translate-x-5" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Expanded Fields */}
+                      {isOpen && (
+                        <div className="space-y-3 border-t border-zinc-100 bg-zinc-50/70 p-4 text-sm">
+                          {sec.id === "hero" && (
+                            <>
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Greeting</label>
+                                  <input
+                                    value={state.data.greeting}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, greeting: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Slider Prompt</label>
+                                  <input
+                                    value={state.data.sliderLabel}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, sliderLabel: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                              </div>
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Bride / Host 1 Name</label>
+                                  <input
+                                    value={state.data.brideName}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, brideName: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Groom / Host 2 Name</label>
+                                  <input
+                                    value={state.data.groomName}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, groomName: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                              </div>
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Bride&apos;s Parents</label>
+                                  <input
+                                    value={state.data.brideParents}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, brideParents: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-medium text-zinc-600">Groom&apos;s Parents</label>
+                                  <input
+                                    value={state.data.groomParents}
+                                    onChange={(e) => setState({ ...state, data: { ...state.data, groomParents: e.target.value } })}
+                                    className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                  />
+                                </div>
+                              </div>
+                            </>
+                          )}
+
+                          {sec.id === "countdown" && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div>
+                                <label className="text-xs font-medium text-zinc-600">Display Date Label</label>
+                                <input
+                                  value={state.data.dateLabel}
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, dateLabel: e.target.value } })}
+                                  className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-medium text-zinc-600">Target Date &amp; Time (ISO)</label>
+                                <input
+                                  value={state.data.targetDateIso}
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, targetDateIso: e.target.value } })}
+                                  className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {sec.id === "story" && (
+                            <div>
+                              <label className="text-xs font-medium text-zinc-600">Story / Purpose Message</label>
+                              <textarea
+                                rows={2}
+                                value={state.data.purposeText}
+                                onChange={(e) => setState({ ...state, data: { ...state.data, purposeText: e.target.value } })}
+                                className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                          )}
+
+                          {sec.id === "events" && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div>
+                                <label className="text-xs font-medium text-zinc-600">Ceremony / Nakath Time</label>
+                                <input
+                                  value={state.data.timeText}
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, timeText: e.target.value } })}
+                                  className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-medium text-zinc-600">Invitation Closing</label>
+                                <input
+                                  value={state.data.endingText}
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, endingText: e.target.value } })}
+                                  className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {sec.id === "dresscode" && (
+                            <div>
+                              <label className="text-xs font-medium text-zinc-600">Dress Code Note</label>
+                              <input
+                                value={state.dressCode}
+                                onChange={(e) => setState({ ...state, dressCode: e.target.value })}
+                                className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                          )}
+
+                          {sec.id === "gallery" && (
+                            <div className="space-y-3">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => handleGalleryUpload(e.target.files?.[0])}
+                                className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-md file:border-0 file:bg-[#ce2b59] file:px-3 py-1.5 file:text-xs file:font-semibold file:text-white"
+                              />
+                              <div className="grid grid-cols-3 gap-2">
+                                {state.galleryImages.map((src, i) => (
+                                  <div key={src + i} className="relative">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img src={src} alt={`Gallery ${i + 1}`} className="h-20 w-full rounded-md object-cover" />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setState({
+                                          ...state,
+                                          galleryImages: state.galleryImages.filter((_, idx) => idx !== i),
+                                        })
+                                      }
+                                      className="absolute right-1 top-1 rounded-full bg-black/70 px-1.5 text-[10px] text-white"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {sec.id === "venue" && (
+                            <div className="space-y-3">
+                              <div className="grid gap-3 sm:grid-cols-3">
+                                <input
+                                  value={state.data.hotelTitle}
+                                  placeholder="Hotel"
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, hotelTitle: e.target.value } })}
+                                  className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                                <input
+                                  value={state.data.hotelSubtitle}
+                                  placeholder="Hall"
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, hotelSubtitle: e.target.value } })}
+                                  className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                                <input
+                                  value={state.data.hotelLocation}
+                                  placeholder="City"
+                                  onChange={(e) => setState({ ...state, data: { ...state.data, hotelLocation: e.target.value } })}
+                                  className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <input
+                                value={state.data.mapUrl}
+                                placeholder="Google Maps URL"
+                                onChange={(e) => setState({ ...state, data: { ...state.data, mapUrl: e.target.value } })}
+                                className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
+                              />
+                            </div>
+                          )}
+
+                          {sec.id === "rsvp" && (
+                            <p className="text-xs text-zinc-600">
+                              Guests can submit their name and phone number directly on the invitation page. Responses appear in RSVP &amp; Tables.
+                            </p>
+                          )}
+
+                          {sec.id === "contacts" && (
+                            <div className="space-y-2">
+                              {state.contacts.map((c, i) => (
+                                <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                                  <input
+                                    value={c.label}
+                                    onChange={(e) => {
+                                      const next = [...state.contacts];
+                                      next[i] = { ...c, label: e.target.value };
+                                      setState({ ...state, contacts: next });
+                                    }}
+                                    className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                  <input
+                                    value={c.phone}
+                                    onChange={(e) => {
+                                      const next = [...state.contacts];
+                                      next[i] = { ...c, phone: e.target.value };
+                                      setState({ ...state, contacts: next });
+                                    }}
+                                    className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setState({ ...state, contacts: state.contacts.filter((_, idx) => idx !== i) })
+                                    }
+                                    className="text-xs text-rose-600"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setState({
+                                    ...state,
+                                    contacts: [...state.contacts, { label: "Family Contact", phone: "+94 77 000 0000" }],
+                                  })
+                                }
+                                className="text-xs font-semibold text-[#ce2b59] underline"
+                              >
+                                + Add Contact Number
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* VIEW: GUEST LIST & WHATSAPP LINKS */}
+          {view === "guests" && (
+            <div className="space-y-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#ce2b59]">Guest Management</p>
+                <h1 className="mt-1 font-display text-3xl font-bold text-zinc-900">Guest List &amp; Links</h1>
+              </div>
+
+              <form onSubmit={handleAddGuest} className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:grid-cols-4">
+                <input
+                  required
+                  value={newGuestName}
+                  onChange={(e) => setNewGuestName(e.target.value)}
+                  placeholder="Guest name"
+                  className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
+                <input
+                  value={newGuestPhone}
+                  onChange={(e) => setNewGuestPhone(e.target.value)}
+                  placeholder="WhatsApp (9477...)"
+                  className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={newGuestParty}
+                  onChange={(e) => setNewGuestParty(e.target.value)}
+                  placeholder="Seats"
+                  className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
+                <button type="submit" className="rounded-md bg-[#ce2b59] px-4 py-2 text-xs font-bold uppercase text-white">
+                  + Add Guest
+                </button>
+              </form>
+
+              <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500">
+                    <tr>
+                      <th className="p-3.5">Guest</th>
+                      <th className="p-3.5">Seats</th>
+                      <th className="p-3.5">Table</th>
+                      <th className="p-3.5">WhatsApp Link</th>
+                      <th className="p-3.5"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {state.guests.map((g) => {
+                      const waUrl = `https://wa.me/${g.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                        `Dear ${g.name}, you are warmly invited to ${state.data.brideName} & ${state.data.groomName}'s celebration! Open your personal invitation here: ${typeof window !== "undefined" ? window.location.origin : ""}/i/demo`,
+                      )}`;
+                      return (
+                        <tr key={g.id}>
+                          <td className="p-3.5 font-medium text-zinc-900">{g.name}</td>
+                          <td className="p-3.5">{g.partySize}</td>
+                          <td className="p-3.5 text-zinc-600">{g.table}</td>
+                          <td className="p-3.5">
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/25"
+                            >
+                              Send via WhatsApp →
+                            </a>
+                          </td>
+                          <td className="p-3.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setState({ ...state, guests: state.guests.filter((item) => item.id !== g.id) })
+                              }
+                              className="text-xs text-rose-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW: RSVP & TABLES */}
+          {view === "rsvp" && (
+            <div className="space-y-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#ce2b59]">Guest Management</p>
+                <h1 className="mt-1 font-display text-3xl font-bold text-zinc-900">RSVP &amp; Table Arrangement</h1>
+              </div>
+              <div className="space-y-3">
+                {state.guests.map((g) => (
+                  <div key={g.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+                    <div>
+                      <p className="font-semibold text-zinc-900">{g.name}</p>
+                      <p className="text-xs text-zinc-500">{g.partySize} seats · {g.table}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={g.table}
+                        onChange={(e) =>
+                          setState({
+                            ...state,
+                            guests: state.guests.map((x) => (x.id === g.id ? { ...x, table: e.target.value } : x)),
+                          })
+                        }
+                        className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="Table 1">Table 1</option>
+                        <option value="Table 2">Table 2</option>
+                        <option value="Table 3">Table 3</option>
+                        <option value="VIP Table">VIP Table</option>
+                      </select>
+                      <select
+                        value={g.rsvp}
+                        onChange={(e) =>
+                          setState({
+                            ...state,
+                            guests: state.guests.map((x) =>
+                              x.id === g.id ? { ...x, rsvp: e.target.value as typeof g.rsvp } : x,
+                            ),
+                          })
+                        }
+                        className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold"
+                      >
+                        <option value="ACCEPTED">Accepted</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="DECLINED">Declined</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* VIEW: TASK CHECKLIST */}
+          {view === "tasks" && (
+            <div className="space-y-5">
+              <h1 className="font-display text-3xl font-bold text-zinc-900">Task Checklist</h1>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newTask.trim()) return;
+                  setState({
+                    ...state,
+                    tasks: [...state.tasks, { id: `t-${Date.now()}`, title: newTask.trim(), done: false }],
+                  });
+                  setNewTask("");
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  value={newTask}
+                  onChange={(e) => setNewTask(e.target.value)}
+                  placeholder="Add new wedding/party task..."
+                  className="flex-1 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm"
+                />
+                <button type="submit" className="rounded-lg bg-[#ce2b59] px-4 py-2 text-xs font-bold text-white">
+                  + Add
+                </button>
+              </form>
+              <ul className="space-y-2">
+                {state.tasks.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white p-3.5">
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={t.done}
+                        onChange={() =>
+                          setState({
+                            ...state,
+                            tasks: state.tasks.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)),
+                          })
+                        }
+                        className="h-4 w-4 accent-[#ce2b59]"
+                      />
+                      <span className={t.done ? "line-through text-zinc-400" : "text-zinc-800"}>{t.title}</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setState({ ...state, tasks: state.tasks.filter((x) => x.id !== t.id) })}
+                      className="text-xs text-rose-600"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* VIEW: BUDGET MANAGEMENT */}
+          {view === "budget" && (
+            <div className="space-y-5">
+              <h1 className="font-display text-3xl font-bold text-zinc-900">Budget Management</h1>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-zinc-200 bg-white p-4">
+                  <p className="text-xs text-zinc-500">Total Estimated</p>
+                  <p className="mt-1 text-xl font-bold text-zinc-900">{formatLkr(totalEstimated * 100)}</p>
+                </div>
+                <div className="rounded-xl border border-zinc-200 bg-white p-4">
+                  <p className="text-xs text-zinc-500">Total Paid</p>
+                  <p className="mt-1 text-xl font-bold text-emerald-600">{formatLkr(totalPaid * 100)}</p>
+                </div>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newBudgetItem.trim()) return;
+                  setState({
+                    ...state,
+                    budget: [
+                      ...state.budget,
+                      { id: `b-${Date.now()}`, item: newBudgetItem.trim(), estimatedLkr: Number(newBudgetEst) || 0, paidLkr: 0 },
+                    ],
+                  });
+                  setNewBudgetItem("");
+                  setNewBudgetEst("");
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <input
+                  value={newBudgetItem}
+                  onChange={(e) => setNewBudgetItem(e.target.value)}
+                  placeholder="Expense item (e.g. Decor)"
+                  className="flex-1 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  value={newBudgetEst}
+                  onChange={(e) => setNewBudgetEst(e.target.value)}
+                  placeholder="Estimated LKR"
+                  className="w-40 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm"
+                />
+                <button type="submit" className="rounded-lg bg-[#ce2b59] px-4 py-2 text-xs font-bold text-white">
+                  + Add
+                </button>
+              </form>
+              <ul className="space-y-2">
+                {state.budget.map((b) => (
+                  <li key={b.id} className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white p-3.5 text-sm">
+                    <span className="font-medium text-zinc-800">{b.item}</span>
+                    <span className="font-mono text-xs text-zinc-600">
+                      Est: {formatLkr(b.estimatedLkr * 100)} · Paid: {formatLkr(b.paidLkr * 100)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </main>
+
+        {/* RIGHT STICKY LIVE PHONE PREVIEW */}
+        <aside className="border-t border-zinc-200 bg-white p-6 lg:border-l lg:border-t-0">
+          <div className="sticky top-20 flex flex-col items-center">
+            <div className="mb-3 flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs">
+              <span className="font-medium text-zinc-600">Live Phone Preview</span>
+              <button
+                type="button"
+                onClick={() => setPreviewKey((k) => k + 1)}
+                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800 shadow-sm hover:bg-zinc-100"
+              >
+                ↻ Replay
+              </button>
+            </div>
+
+            <div className="w-full max-w-[320px]">
+              {state.layoutStyle === "luxury-mobile" ? (
+                <LuxuryMobileInvitation
+                  key={`lux-${previewKey}-${state.templateId}`}
+                  data={state.data}
+                  themeId={state.templateId}
+                  compact
+                  enabledSections={enabledSections}
+                  dressCode={state.dressCode}
+                  galleryImages={state.galleryImages}
+                  contacts={state.contacts}
+                />
+              ) : (
+                <NilameInvitation
+                  key={previewKey}
+                  data={state.data}
+                  compact
+                  enabledSections={enabledSections}
+                  dressCode={state.dressCode}
+                  galleryImages={state.galleryImages}
+                  contacts={state.contacts}
+                  entryType={state.entryType}
+                />
+              )}
+            </div>
+
+            <a
+              href={buildPublishWhatsAppUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 flex w-full max-w-[320px] items-center justify-center gap-2 rounded-xl bg-[#ce2b59] px-6 py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#b02047]"
+            >
+              Publish &amp; Order via WhatsApp →
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  void navigator.clipboard.writeText(`${window.location.origin}/i/demo`);
+                  setCopiedLink(true);
+                  setTimeout(() => setCopiedLink(false), 2000);
+                }
+              }}
+              className="mt-2.5 w-full max-w-[320px] rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
+            >
+              {copiedLink ? "✓ Copied Invitation Link!" : "Copy Invitation Link (/i/demo)"}
+            </button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
