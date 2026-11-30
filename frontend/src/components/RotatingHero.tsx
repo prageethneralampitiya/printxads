@@ -154,15 +154,17 @@ export function RotatingHero() {
         <div className="mt-10 grid items-center gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
           {/* Left Column: 3D 90-degree Rotating Headline */}
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.25em] text-white/70">
+            <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-white/55">
               {config.heroEyebrow}
             </p>
 
             {/* 3D 90-Degree Flipping Title */}
             <div className="mt-4 overflow-visible py-2" style={{ perspective: "1000px" }}>
               <h1
-                className="font-display text-4xl font-bold leading-[1.05] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.4)] sm:text-5xl md:text-6xl lg:text-[68px]"
+                className="font-display text-5xl font-black leading-[1.0] tracking-tight text-white drop-shadow-[0_4px_32px_rgba(0,0,0,0.5)] sm:text-6xl md:text-7xl lg:text-[80px] xl:text-[90px]"
                 style={{
+                  fontWeight: 900,
+                  letterSpacing: "-0.02em",
                   transformStyle: "preserve-3d",
                   transformOrigin: "center center -20px",
                   ...getSpinStyle(),
@@ -173,26 +175,28 @@ export function RotatingHero() {
             </div>
 
             {/* Minimalist Signature Accent Bar */}
-            <div className="mt-5 flex items-center gap-2" aria-hidden="true">
-              <span className="h-1 w-14 rounded-full transition-colors duration-500" style={{ backgroundColor: current.accentHex }} />
-              <span className="h-1 w-24 rounded-full bg-white/30" />
+            <div className="mt-5 flex items-center gap-3" aria-hidden="true">
+              <span className="h-[3px] w-16 rounded-full transition-colors duration-500" style={{ backgroundColor: current.accentHex }} />
+              <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-white/55">
+                {current.category}
+              </span>
             </div>
 
-            <p className="mt-6 max-w-xl text-base leading-relaxed text-white/80 md:text-lg">
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-white/75 md:text-lg">
               {current.description}
             </p>
 
             {/* CTAs */}
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+            <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link
                 href={current.primaryCtaHref}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-xs font-bold uppercase tracking-wider text-[#161618] shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-8 py-3.5 text-xs font-black uppercase tracking-[0.18em] text-[#161618] shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl"
               >
                 {current.primaryCtaLabel} →
               </Link>
               <Link
                 href={current.secondaryCtaHref}
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/30 bg-white/5 px-6 py-3.5 text-xs font-semibold uppercase tracking-wider text-white backdrop-blur-sm transition-all hover:border-white hover:bg-white/15"
+                className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-white/40 bg-transparent px-7 py-3 text-xs font-bold uppercase tracking-[0.18em] text-white backdrop-blur-sm transition-all hover:border-white hover:bg-white/10"
               >
                 {current.secondaryCtaLabel}
               </Link>
@@ -202,8 +206,8 @@ export function RotatingHero() {
             <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
               {current.specs.map(([label, val]) => (
                 <div key={label}>
-                  <dt className="font-mono text-[11px] uppercase tracking-wider text-white/55">{label}</dt>
-                  <dd className="mt-1 text-sm font-semibold text-white">{val}</dd>
+                  <dt className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/45">{label}</dt>
+                  <dd className="mt-1.5 text-sm font-bold text-white">{val}</dd>
                 </div>
               ))}
             </dl>

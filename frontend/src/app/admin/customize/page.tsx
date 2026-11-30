@@ -419,6 +419,95 @@ export default function AdminCustomizePage() {
                       className="mt-1.5 w-full rounded-sm border border-line bg-ivory px-3 py-2 text-sm text-ink focus:border-forest focus:outline-none"
                     />
                   </div>
+
+                  {/* CTA Buttons */}
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <p className="font-mono text-[11px] font-bold uppercase text-forest">
+                      Hero Action Buttons
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <TextField
+                        label="Primary Button Text"
+                        name={`h-pbtn-lbl-${idx}`}
+                        value={slide.primaryCtaLabel}
+                        onChange={(e) => {
+                          const next = [...config.heroSlides];
+                          next[idx] = { ...slide, primaryCtaLabel: (e.target as HTMLInputElement).value };
+                          setConfig({ ...config, heroSlides: next });
+                        }}
+                      />
+                      <TextField
+                        label="Primary Button Link"
+                        name={`h-pbtn-href-${idx}`}
+                        value={slide.primaryCtaHref}
+                        onChange={(e) => {
+                          const next = [...config.heroSlides];
+                          next[idx] = { ...slide, primaryCtaHref: (e.target as HTMLInputElement).value };
+                          setConfig({ ...config, heroSlides: next });
+                        }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <TextField
+                        label="Secondary Button Text"
+                        name={`h-sbtn-lbl-${idx}`}
+                        value={slide.secondaryCtaLabel}
+                        onChange={(e) => {
+                          const next = [...config.heroSlides];
+                          next[idx] = { ...slide, secondaryCtaLabel: (e.target as HTMLInputElement).value };
+                          setConfig({ ...config, heroSlides: next });
+                        }}
+                      />
+                      <TextField
+                        label="Secondary Button Link"
+                        name={`h-sbtn-href-${idx}`}
+                        value={slide.secondaryCtaHref}
+                        onChange={(e) => {
+                          const next = [...config.heroSlides];
+                          next[idx] = { ...slide, secondaryCtaHref: (e.target as HTMLInputElement).value };
+                          setConfig({ ...config, heroSlides: next });
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bottom 3 Stats / Specs */}
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <p className="font-mono text-[11px] font-bold uppercase text-forest">
+                      Bottom Highlights (3 Columns)
+                    </p>
+                    {[0, 1, 2].map((specIdx) => {
+                      const pair = slide.specs[specIdx] ?? ["", ""];
+                      return (
+                        <div key={specIdx} className="grid grid-cols-2 gap-3">
+                          <TextField
+                            label={`Highlight #${specIdx + 1} Label`}
+                            name={`h-spec-lbl-${idx}-${specIdx}`}
+                            value={pair[0]}
+                            onChange={(e) => {
+                              const nextSpecs: [string, string][] = [...slide.specs];
+                              nextSpecs[specIdx] = [(e.target as HTMLInputElement).value, pair[1]];
+                              const next = [...config.heroSlides];
+                              next[idx] = { ...slide, specs: nextSpecs };
+                              setConfig({ ...config, heroSlides: next });
+                            }}
+                          />
+                          <TextField
+                            label={`Highlight #${specIdx + 1} Value`}
+                            name={`h-spec-val-${idx}-${specIdx}`}
+                            value={pair[1]}
+                            onChange={(e) => {
+                              const nextSpecs: [string, string][] = [...slide.specs];
+                              nextSpecs[specIdx] = [pair[0], (e.target as HTMLInputElement).value];
+                              const next = [...config.heroSlides];
+                              next[idx] = { ...slide, specs: nextSpecs };
+                              setConfig({ ...config, heroSlides: next });
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
