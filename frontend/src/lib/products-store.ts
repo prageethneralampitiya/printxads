@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { type Product, products as defaultProducts } from "@/data/products";
+import { fetchRemoteConfig, pushRemoteConfig } from "@/lib/storage-client";
 
 export interface CustomProduct extends Product {
   customImage?: string;
@@ -27,6 +28,7 @@ export function saveCustomProducts(list: CustomProduct[]): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(PRODUCTS_KEY, JSON.stringify(list));
   window.dispatchEvent(new Event(PRODUCTS_EVENT));
+  void pushRemoteConfig({ products: list });
 }
 
 export function resetCustomProducts(): CustomProduct[] {
@@ -48,6 +50,15 @@ export function useCustomProducts(initial: Product[] = defaultProducts): CustomP
     const sync = () => setList(loadCustomProducts());
     window.addEventListener(PRODUCTS_EVENT, sync);
     window.addEventListener("storage", sync);
+
+    void fetchRemoteConfig().then((remote) => {
+      if (remote?.configured && Array.isArray(remote.products) && remote.products.length > 0) {
+        const remoteList = remote.products as CustomProduct[];
+        window.localStorage.setItem(PRODUCTS_KEY, JSON.stringify(remoteList));
+        setList(remoteList);
+      }
+    });
+
     return () => {
       window.removeEventListener(PRODUCTS_EVENT, sync);
       window.removeEventListener("storage", sync);

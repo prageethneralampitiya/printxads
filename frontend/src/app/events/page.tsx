@@ -5,7 +5,18 @@ import { events as fallbackEvents } from "@/data/events";
 import { fetchEvents } from "@/lib/api";
 import { formatDate, formatLkr } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Events" };
+export const metadata: Metadata = {
+  title: "Online Event Ticket Booking (Concerts, Musical Shows & Get-Togethers)",
+  description:
+    "Book online event tickets for musical shows, concerts, get-togethers, and live events in Sri Lanka. Instant QR tickets sent via email and WhatsApp.",
+  alternates: { canonical: "/events" },
+  openGraph: {
+    title: "Online Event Ticket Booking · PRINT X ADS.LK",
+    description:
+      "Fast, hassle-free online event ticket booking in Sri Lanka with instant QR code delivery.",
+    url: "/events",
+  },
+};
 export const dynamic = "force-dynamic";
 
 export default async function EventsPage() {

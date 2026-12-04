@@ -16,7 +16,17 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const e = (await fetchEvent(slug)) ?? getEvent(slug);
-  return { title: e ? e.title : "Event" };
+  if (!e) return { title: "Event" };
+  return {
+    title: `${e.title} — Event Tickets`,
+    description: `Book tickets for ${e.title} at ${e.venue}, ${e.city}. Instant QR ticket delivery via email & WhatsApp.`,
+    alternates: { canonical: `/events/${e.slug}` },
+    openGraph: {
+      title: `${e.title} · PRINT X ADS.LK`,
+      description: `${e.venue}, ${e.city} — Book tickets online with instant QR delivery.`,
+      url: `/events/${e.slug}`,
+    },
+  };
 }
 
 export default async function EventPage({ params }: Props) {

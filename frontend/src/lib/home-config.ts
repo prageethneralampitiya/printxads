@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fetchRemoteConfig, pushRemoteConfig } from "@/lib/storage-client";
 
 export interface HeroSlideConfig {
   id: string;
@@ -361,6 +362,7 @@ export function saveHomeConfig(config: HomeSiteConfig): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   window.dispatchEvent(new Event(UPDATE_EVENT));
+  void pushRemoteConfig({ homeConfig: config });
 }
 
 export function resetHomeConfig(): HomeSiteConfig {
@@ -379,6 +381,14 @@ export function useHomeConfig(): HomeSiteConfig {
     const sync = () => setConfig(loadHomeConfig());
     window.addEventListener(UPDATE_EVENT, sync);
     window.addEventListener("storage", sync);
+
+    void fetchRemoteConfig().then((remote) => {
+      if (remote?.configured && remote.homeConfig && typeof remote.homeConfig === "object") {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.homeConfig));
+        setConfig(loadHomeConfig());
+      }
+    });
+
     return () => {
       window.removeEventListener(UPDATE_EVENT, sync);
       window.removeEventListener("storage", sync);

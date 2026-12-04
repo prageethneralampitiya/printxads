@@ -13,11 +13,19 @@ export function middleware(request: NextRequest) {
   }
   const connectSources = ["'self'", apiOrigin, dev ? "http://localhost:4000 http://127.0.0.1:4000" : ""].filter(Boolean).join(" ");
 
+  let r2Origin = "";
+  try {
+    if (process.env.R2_PUBLIC_URL) r2Origin = new URL(process.env.R2_PUBLIC_URL).origin;
+  } catch {
+    r2Origin = "";
+  }
+  const imgSources = ["'self'", "data:", "blob:", "https://*.r2.dev", r2Origin].filter(Boolean).join(" ");
+
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src ${imgSources}`,
     "font-src 'self'",
     `connect-src ${connectSources}`,
     "frame-src 'none'",

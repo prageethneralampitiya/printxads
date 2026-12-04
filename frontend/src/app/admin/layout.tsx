@@ -3,6 +3,7 @@ import { AdminShell } from "./AdminShell";
 
 export const metadata: Metadata = {
   title: "Admin Portal · Print X",
+  robots: { index: false, follow: false },
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

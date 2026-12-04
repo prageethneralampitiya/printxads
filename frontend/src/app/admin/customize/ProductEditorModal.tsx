@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import type { Option } from "@/data/products";
+import type { DiscountTier, Option } from "@/data/products";
 import type { CustomProduct } from "@/lib/products-store";
+import { uploadMediaFile } from "@/lib/storage-client";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 
@@ -34,38 +35,6 @@ function previewUnitLkr(baseUnitMinor: number, opt: Option): number {
   return Math.round((baseUnitMinor * (opt.factor ?? 1) + (opt.addPerUnitMinor ?? 0)) / 100);
 }
 
-/** Compress uploaded image on a canvas so multiple gallery photos fit comfortably in localStorage. */
-function compressImage(file: File, maxDim = 1000, quality = 0.82): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read image file."));
-    reader.onload = () => {
-      const dataUrl = reader.result;
-      if (typeof dataUrl !== "string") return reject(new Error("Invalid image data."));
-      // Keep small SVGs or tiny files as-is
-      if (file.type === "image/svg+xml" || file.size < 90_000) {
-        return resolve(dataUrl);
-      }
-      const img = new Image();
-      img.onerror = () => resolve(dataUrl);
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return resolve(dataUrl);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 function emptyDraft(): CustomProduct {
   return {
     slug: "",
@@ -73,8 +42,10 @@ function emptyDraft(): CustomProduct {
     category: "Business",
     summary: "",
     baseUnitMinor: 2500,
-    minQty: 50,
-    quantities: [50, 100, 250, 500],
+    minQty: 1,
+    quantities: [1, 10, 50, 100],
+    discountTiers: [],
+    specialDiscountMinQty: 1000,
     sizes: [
       { id: "std", label: "Standard", factor: 1 },
       { id: "lg", label: "Large", factor: 1.5 },
@@ -195,46 +166,61 @@ export function ProductEditorModal({
   const [priceInput, setPriceInput] = useState(() =>
     String(Math.round((initialProduct?.baseUnitMinor ?? 2500) / 100)),
   );
+  const [minQtyInput, setMinQtyInput] = useState(() =>
+    String(initialProduct?.minQty ?? 1),
+  );
   const [qtyInput, setQtyInput] = useState(() =>
-    (initialProduct?.quantities ?? [50, 100, 250, 500]).join(", "),
+    (initialProduct?.quantities ?? [1, 10, 50, 100]).join(", "),
+  );
+  const [discountTiers, setDiscountTiers] = useState<DiscountTier[]>(() =>
+    initialProduct?.discountTiers ? [...initialProduct.discountTiers] : [],
+  );
+  const [specialLimitInput, setSpecialLimitInput] = useState(() =>
+    initialProduct?.specialDiscountMinQty ? String(initialProduct.specialDiscountMinQty) : "",
   );
   const [galleryUrlInput, setGalleryUrlInput] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
   async function handleMainImageUpload(file: File | undefined) {
     if (!file) return;
-    if (file.size > 8_000_000) {
-      setError("Please choose an image under 8 MB.");
+    if (file.size > 10_000_000) {
+      setError("Please choose an image under 10 MB.");
       return;
     }
+    setUploading(true);
+    setError("");
     try {
-      const compressed = await compressImage(file);
-      setDraft((prev) => ({ ...prev, customImage: compressed }));
-      setError("");
-    } catch {
-      setError("Could not process image file.");
+      const { url } = await uploadMediaFile(file, "products");
+      setDraft((prev) => ({ ...prev, customImage: url }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload image.");
+    } finally {
+      setUploading(false);
     }
   }
 
   async function handleGalleryUpload(files: FileList | null) {
     if (!files || files.length === 0) return;
+    setUploading(true);
+    setError("");
     const added: string[] = [];
     for (const file of Array.from(files)) {
-      if (file.size > 8_000_000) {
-        setError(`"${file.name}" is larger than 8 MB.`);
+      if (file.size > 10_000_000) {
+        setError(`"${file.name}" is larger than 10 MB.`);
         continue;
       }
       try {
-        const compressed = await compressImage(file);
-        added.push(compressed);
-      } catch {
-        // skip unreadable file
+        const { url } = await uploadMediaFile(file, "products");
+        added.push(url);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : `Failed to upload "${file.name}".`);
       }
     }
     if (added.length > 0) {
       setDraft((prev) => ({ ...prev, images: [...(prev.images ?? []), ...added] }));
-      setError("");
     }
+    setUploading(false);
   }
 
   function addGalleryUrl() {
@@ -259,12 +245,23 @@ export function ProductEditorModal({
     const baseUnitMinor = Math.max(0, Math.round(parsedPrice * 100));
 
     const finalSlug = slugify(draft.slug || name) || `product-${Date.now()}`;
+    const parsedMinQty = Math.max(1, Math.floor(Number(minQtyInput) || 1));
     const parsedQtys = qtyInput
       .split(",")
       .map((s) => Number(s.trim()))
-      .filter((n) => Number.isInteger(n) && n >= 1);
-    const quantities = parsedQtys.length > 0 ? parsedQtys : [draft.minQty];
-    const minQty = Math.min(...quantities);
+      .filter((n) => Number.isInteger(n) && n >= parsedMinQty);
+    const quantities = parsedQtys.length > 0 ? parsedQtys : [parsedMinQty];
+
+    const cleanTiers = discountTiers
+      .filter((t) => Number.isFinite(t.minQty) && t.minQty >= 1 && Number.isFinite(t.unitPriceMinor) && (t.unitPriceMinor ?? 0) > 0)
+      .map((t) => ({ minQty: Math.floor(t.minQty), unitPriceMinor: Math.round(t.unitPriceMinor!) }))
+      .sort((a, b) => a.minQty - b.minQty);
+
+    const parsedSpecial = Number(specialLimitInput);
+    const specialDiscountMinQty =
+      specialLimitInput.trim() !== "" && Number.isFinite(parsedSpecial) && parsedSpecial > 0
+        ? Math.floor(parsedSpecial)
+        : undefined;
 
     if (draft.sizes.length === 0 || draft.sizes.some((s) => !s.label.trim())) {
       return setError("Every size variation must have a label.");
@@ -285,8 +282,10 @@ export function ProductEditorModal({
       slug: finalSlug,
       summary,
       baseUnitMinor,
-      minQty,
+      minQty: parsedMinQty,
       quantities,
+      discountTiers: cleanTiers,
+      specialDiscountMinQty,
     });
   }
 
@@ -395,7 +394,7 @@ export function ProductEditorModal({
           </div>
 
           {/* Pricing & Quantities */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <TextField
               label="Base Unit Price (LKR)"
               name="prod-price"
@@ -413,12 +412,108 @@ export function ProductEditorModal({
               }}
             />
             <TextField
-              label="Available Quantities (comma-separated)"
+              label="Minimum Quantity"
+              name="prod-minqty"
+              type="number"
+              min="1"
+              placeholder="1"
+              value={minQtyInput}
+              onChange={(e) => setMinQtyInput((e.target as HTMLInputElement).value)}
+            />
+            <TextField
+              label="Quick-Select Quantities"
               name="prod-qtys"
-              placeholder="50, 100, 250, 500"
+              placeholder="1, 10, 50, 100"
               value={qtyInput}
               onChange={(e) => setQtyInput((e.target as HTMLInputElement).value)}
             />
+          </div>
+
+          {/* Bulk Quantity Pricing & Special Discount Limit */}
+          <div className="space-y-4 rounded-sm border border-line bg-ivory/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-forest">Quantity Pricing Tiers &amp; Special Quote Limit</h4>
+                <p className="text-xs text-muted">
+                  Customers can enter any quantity from {minQtyInput || 1} upwards. Set a direct unit price (LKR) for bulk quantities and a limit for &ldquo;Contact us for special discounts&rdquo;.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  setDiscountTiers((prev) => [
+                    ...prev,
+                    { minQty: 50, unitPriceMinor: draft.baseUnitMinor },
+                  ])
+                }
+              >
+                + Add Price Tier
+              </Button>
+            </div>
+
+            {discountTiers.length > 0 ? (
+              <div className="space-y-2">
+                {discountTiers.map((tier, idx) => (
+                  <div key={idx} className="flex flex-wrap items-center gap-2 rounded-sm bg-paper p-2 border border-line">
+                    <span className="text-xs font-medium text-forest">When Qty ≥</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={tier.minQty}
+                      onChange={(e) => {
+                        const next = [...discountTiers];
+                        next[idx] = { ...next[idx]!, minQty: Number(e.target.value) || 1 };
+                        setDiscountTiers(next);
+                      }}
+                      className="w-24 rounded-sm border border-line bg-ivory px-2.5 py-1 text-sm text-ink"
+                    />
+                    <span className="text-xs font-medium text-forest">→ Unit Price (LKR)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={Math.round((tier.unitPriceMinor ?? 0) / 100)}
+                      onChange={(e) => {
+                        const next = [...discountTiers];
+                        next[idx] = {
+                          ...next[idx]!,
+                          unitPriceMinor: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)),
+                          discountPct: undefined,
+                        };
+                        setDiscountTiers(next);
+                      }}
+                      className="w-28 rounded-sm border border-line bg-ivory px-2.5 py-1 text-sm text-ink"
+                    />
+                    <span className="text-xs text-muted">/ unit</span>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountTiers(discountTiers.filter((_, i) => i !== idx))}
+                      className="ml-auto px-2 text-xs text-danger hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted">No bulk quantity price tiers added yet. Click &ldquo;+ Add Price Tier&rdquo; to set lower unit prices for larger orders.</p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+              <label htmlFor="prod-special-limit" className="text-xs font-semibold text-forest">
+                Special Discount Limit (show &ldquo;Contact us for special discounts&rdquo; when Qty ≥):
+              </label>
+              <input
+                id="prod-special-limit"
+                type="number"
+                min="0"
+                placeholder="e.g. 1000 (blank = off)"
+                value={specialLimitInput}
+                onChange={(e) => setSpecialLimitInput(e.target.value)}
+                className="w-44 rounded-sm border border-line bg-paper px-3 py-1.5 text-sm text-ink"
+              />
+            </div>
           </div>
 
           {/* Primary Image + Gallery */}
@@ -760,10 +855,15 @@ export function ProductEditorModal({
           </div>
 
           <div className="flex justify-end gap-3 border-t border-line pt-4">
+            {uploading && (
+              <span className="mr-auto self-center font-mono text-xs text-accent">
+                Uploading to storage...
+              </span>
+            )}
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={uploading}>
               {isNew ? "Add Custom Product to Shop" : "Update Product"}
             </Button>
           </div>

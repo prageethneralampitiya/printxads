@@ -18,8 +18,8 @@
   --color-muted: #525866;
   --color-line: #e2e4e9;
   --color-danger: #dc2626;
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", Arial, sans-serif;
-  --font-display: var(--font-outfit), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Sinhala", "Noto Sans Tamil", Arial, sans-serif;
+  --font-display: "Outfit Variable", "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 html { scroll-behavior: smooth; }

@@ -17,6 +17,7 @@ import {
   resetCustomProducts,
   saveCustomProducts,
 } from "@/lib/products-store";
+import { uploadMediaFile } from "@/lib/storage-client";
 import { ProductEditorModal } from "./ProductEditorModal";
 import { ToastBanner } from "../AdminUi";
 
@@ -50,19 +51,24 @@ export default function AdminCustomizePage() {
     setToast({ msg: "All text, products, and default images restored to defaults.", type: "success" });
   }
 
-  function handleImageUpload(file: File | undefined, onLoaded: (dataUrl: string) => void) {
+  async function handleImageUpload(file: File | undefined, onLoaded: (url: string) => void) {
     if (!file) return;
-    if (file.size > 1_500_000) {
-      setToast({ msg: "Please choose an image under 1.5 MB for local browser storage.", type: "error" });
+    if (file.size > 10_000_000) {
+      setToast({ msg: "Please choose an image under 10 MB.", type: "error" });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        onLoaded(reader.result);
+    try {
+      const { url, storage } = await uploadMediaFile(file, "site");
+      onLoaded(url);
+      if (storage === "r2") {
+        setToast({ msg: "Image uploaded to Cloudflare R2!", type: "success" });
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to upload image.",
+        type: "error",
+      });
+    }
   }
 
   function addHeroSlide() {

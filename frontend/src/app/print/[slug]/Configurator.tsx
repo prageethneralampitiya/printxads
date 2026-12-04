@@ -5,7 +5,7 @@ import type { CustomProduct } from "@/lib/products-store";
 import { createPrintOrder } from "@/lib/api";
 import { addToCart, saveLocalOrder } from "@/lib/cart";
 import { useHomeConfig } from "@/lib/home-config";
-import { estimate } from "@/lib/pricing";
+import { estimate, nextDiscountTier } from "@/lib/pricing";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 import { Placeholder } from "@/components/Placeholder";
@@ -21,7 +21,8 @@ export function Configurator({ product }: { product: CustomProduct }) {
   const [colorId, setColorId] = useState(colors[0]?.id ?? "");
   const [materialId, setMaterialId] = useState(product.materials[0]!.id);
   const [finishId, setFinishId] = useState(product.finishes[0]!.id);
-  const [quantity, setQuantity] = useState(product.quantities[0]!);
+  const [quantity, setQuantity] = useState(product.quantities[0] ?? product.minQty);
+  const [qtyRaw, setQtyRaw] = useState(String(product.quantities[0] ?? product.minQty));
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Keep selected variations valid when custom product data loads or updates from localStorage
@@ -40,10 +41,20 @@ export function Configurator({ product }: { product: CustomProduct }) {
     if (!product.finishes.some((f) => f.id === finishId)) {
       setFinishId(product.finishes[0]!.id);
     }
-    if (!product.quantities.includes(quantity)) {
-      setQuantity(product.quantities[0]!);
+    if (quantity < product.minQty) {
+      const nextQ = product.quantities[0] ?? product.minQty;
+      setQuantity(nextQ);
+      setQtyRaw(String(nextQ));
     }
   }, [product, colors, sizeId, colorId, materialId, finishId, quantity]);
+
+  function applyQuantity(q: number) {
+    const clamped = Math.max(product.minQty, Math.min(1_000_000, Math.floor(q)));
+    setQuantity(clamped);
+    setQtyRaw(String(clamped));
+  }
+
+  const nextTier = useMemo(() => nextDiscountTier(product, quantity), [product, quantity]);
 
   const galleryImages = useMemo(() => {
     const raw = [
@@ -258,7 +269,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="cfg-mat" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
               Material
@@ -303,16 +314,127 @@ export function Configurator({ product }: { product: CustomProduct }) {
               })}
             </select>
           </div>
-          <div>
+        </div>
+
+        {/* Custom Quantity Input + Quick Presets + Discount Hints */}
+        <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/25 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="cfg-qty" className="block text-xs font-semibold uppercase tracking-wider text-white/75">
-              Quantity
+              Quantity (Min {product.minQty.toLocaleString("en-LK")})
             </label>
-            <select id="cfg-qty" value={String(quantity)} onChange={(e) => setQuantity(Number(e.target.value))} className={selectClass}>
-              {product.quantities.map((q) => (
-                <option key={q} value={String(q)}>{q.toLocaleString("en-LK")}</option>
-              ))}
-            </select>
+            {est && est.regularUnitMinor != null ? (
+              <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
+                ✓ Bulk Rate: {formatLkr(est.unitMinor)} / unit
+              </span>
+            ) : est && est.discountPct > 0 ? (
+              <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-300">
+                ✓ {est.discountPct}% Bulk Discount Applied
+              </span>
+            ) : nextTier ? (
+              <span className="font-mono text-[11px] text-[#a799ff]">
+                {nextTier.unitPriceMinor != null && nextTier.unitPriceMinor > 0
+                  ? `Order ${nextTier.minQty.toLocaleString("en-LK")}+ for ${formatLkr(nextTier.unitPriceMinor)}/unit`
+                  : `Order ${nextTier.minQty.toLocaleString("en-LK")}+ for ${nextTier.discountPct}% off`}
+              </span>
+            ) : null}
           </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center overflow-hidden rounded-lg border border-white/15 bg-[#1a1a22]">
+              <button
+                type="button"
+                onClick={() => applyQuantity(quantity - 1)}
+                disabled={quantity <= product.minQty}
+                aria-label="Decrease quantity"
+                className="px-3 py-2 text-sm font-bold text-white/80 hover:bg-white/10 disabled:opacity-35"
+              >
+                −
+              </button>
+              <input
+                id="cfg-qty"
+                type="number"
+                min={product.minQty}
+                max={1_000_000}
+                value={qtyRaw}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setQtyRaw(val);
+                  const n = Number(val);
+                  if (val.trim() !== "" && Number.isInteger(n) && n >= product.minQty && n <= 1_000_000) {
+                    setQuantity(n);
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(qtyRaw);
+                  if (!Number.isFinite(n) || n < product.minQty) {
+                    applyQuantity(product.minQty);
+                  } else {
+                    applyQuantity(n);
+                  }
+                }}
+                className="w-24 bg-transparent py-2 text-center text-sm font-bold text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => applyQuantity(quantity + 1)}
+                aria-label="Increase quantity"
+                className="px-3 py-2 text-sm font-bold text-white/80 hover:bg-white/10"
+              >
+                +
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {product.quantities.map((q) => {
+                const active = q === quantity;
+                return (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => applyQuantity(q)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? "border-[#5b46f6] bg-[#5b46f6]/25 text-white"
+                        : "border-white/15 bg-white/5 text-white/70 hover:border-white/30 hover:text-white"
+                    }`}
+                  >
+                    {q.toLocaleString("en-LK")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {est?.specialDiscountReached && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/40 bg-amber-500/15 p-3 text-xs text-amber-100">
+              <div>
+                <p className="font-bold text-amber-300">
+                  Special Bulk Discount Available ({quantity.toLocaleString("en-LK")}+ units)
+                </p>
+                <p className="mt-0.5 text-amber-100/85">
+                  Contact us directly for special bulk rates and custom production quotes.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
+                    `Hello Print X! I'm ordering ${quantity.toLocaleString("en-LK")} × ${product.name} (${sizeLabel}) and would like to ask about a special bulk discount.`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full bg-[#25D366] px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0b1f13] hover:brightness-105"
+                >
+                  WhatsApp for Discount →
+                </a>
+                <Link
+                  href="/contact"
+                  className="rounded-full border border-amber-300/50 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-400/20"
+                >
+                  Contact Us
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Import Media / Artwork */}
@@ -464,7 +586,19 @@ export function Configurator({ product }: { product: CustomProduct }) {
               {colorLabel && <div className="flex justify-between"><dt className="text-white/60">Selected Color</dt><dd className="text-white">{colorLabel}</dd></div>}
               <div className="flex justify-between"><dt className="text-white/60">Material</dt><dd className="text-white">{materialLabel}</dd></div>
               <div className="flex justify-between"><dt className="text-white/60">Finish</dt><dd className="text-white">{finishLabel}</dd></div>
-              <div className="flex justify-between border-t border-white/10 pt-2.5"><dt className="text-white/60">Unit price</dt><dd className="text-white">{formatLkr(est.unitMinor)}</dd></div>
+              <div className="flex justify-between border-t border-white/10 pt-2.5">
+                <dt className="text-white/60">Unit price</dt>
+                <dd className="text-white">
+                  {est.regularUnitMinor != null && (
+                    <span className="mr-2 text-xs text-white/45 line-through">
+                      {formatLkr(est.regularUnitMinor)}
+                    </span>
+                  )}
+                  <span className={est.regularUnitMinor != null ? "font-semibold text-emerald-400" : ""}>
+                    {formatLkr(est.unitMinor)}
+                  </span>
+                </dd>
+              </div>
               <div className="flex justify-between"><dt className="text-white/60">Subtotal ({quantity.toLocaleString("en-LK")} × {formatLkr(est.unitMinor)})</dt><dd className="text-white">{formatLkr(est.subtotalMinor)}</dd></div>
               {est.discountPct > 0 && (
                 <div className="flex justify-between"><dt className="text-white/60">Volume discount</dt><dd className="text-emerald-400">−{est.discountPct}%</dd></div>
@@ -472,6 +606,14 @@ export function Configurator({ product }: { product: CustomProduct }) {
               <div className="flex justify-between border-t border-white/10 pt-3 text-lg font-bold text-white">
                 <dt>Total (est.)</dt><dd className="text-[#a799ff]">{formatLkr(est.totalMinor)}</dd>
               </div>
+              {est.specialDiscountReached && (
+                <div className="mt-2 rounded-lg border border-amber-400/35 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  Special bulk discount available for {quantity.toLocaleString("en-LK")}+ units —{" "}
+                  <Link href="/contact" className="font-bold underline text-amber-300">
+                    Contact us for special discounts →
+                  </Link>
+                </div>
+              )}
             </dl>
           ) : (
             <p className="mt-4 text-sm text-rose-400">This combination is not available.</p>

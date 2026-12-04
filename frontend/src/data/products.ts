@@ -7,6 +7,12 @@ export type Option = {
   hex?: string;
 };
 
+export type DiscountTier = {
+  minQty: number;
+  unitPriceMinor?: number; // Direct unit price in LKR minor units for this quantity tier
+  discountPct?: number;
+};
+
 export type Product = {
   slug: string;
   name: string;
@@ -15,6 +21,8 @@ export type Product = {
   baseUnitMinor: number; // LKR in minor units (cents) per unit at the reference size
   minQty: number;
   quantities: number[];
+  discountTiers?: DiscountTier[];
+  specialDiscountMinQty?: number;
   sizes: Option[];
   colors?: Option[];
   materials: Option[];

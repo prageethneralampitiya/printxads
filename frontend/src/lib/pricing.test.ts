@@ -36,4 +36,28 @@ describe("estimate", () => {
     expect(r.unitMinor).toBe(50000);
     expect(r.totalMinor).toBe(5_000_000);
   });
+  it("applies direct unitPriceMinor tiers and flags specialDiscountMinQty", () => {
+    const custom = {
+      ...cards,
+      minQty: 1,
+      discountTiers: [
+        { minQty: 20, unitPriceMinor: 1500 },
+        { minQty: 100, unitPriceMinor: 1200 },
+      ],
+      specialDiscountMinQty: 500,
+    };
+    const r1 = estimate(custom, { sizeId: "std", materialId: "350g", finishId: "none", quantity: 10 })!;
+    expect(r1.unitMinor).toBe(1800);
+    expect(r1.specialDiscountReached).toBe(false);
+
+    const r2 = estimate(custom, { sizeId: "std", materialId: "350g", finishId: "none", quantity: 25 })!;
+    expect(r2.unitMinor).toBe(1500);
+    expect(r2.regularUnitMinor).toBe(1800);
+    expect(r2.totalMinor).toBe(37500);
+    expect(r2.specialDiscountReached).toBe(false);
+
+    const r3 = estimate(custom, { sizeId: "std", materialId: "350g", finishId: "none", quantity: 500 })!;
+    expect(r3.unitMinor).toBe(1200);
+    expect(r3.specialDiscountReached).toBe(true);
+  });
 });

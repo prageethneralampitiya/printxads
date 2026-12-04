@@ -4,7 +4,18 @@ import { products as fallbackProducts } from "@/data/products";
 import { fetchProducts } from "@/lib/api";
 import { PrintCatalog } from "./PrintCatalog";
 
-export const metadata: Metadata = { title: "Print products" };
+export const metadata: Metadata = {
+  title: "Print Products & Services (Banners, Stickers, Boards, Leaflets, PVC & Framing)",
+  description:
+    "Order custom Banners (බැනර්), Sticker Cutting (ස්ටිකර් කටින්), Name & Light Boards, Labels, Certificates, Leaflets (අත් පත්‍රිකා), PVC Cards, Photocopy, and Photo Framing in Sri Lanka with live LKR pricing.",
+  alternates: { canonical: "/print" },
+  openGraph: {
+    title: "Print Products & Services · PRINT X ADS.LK",
+    description:
+      "Configure size, color, material, finish, and quantity with instant LKR pricing for banners, stickers, boards, leaflets, and more.",
+    url: "/print",
+  },
+};
 export const dynamic = "force-dynamic";
 
 export default async function PrintPage() {

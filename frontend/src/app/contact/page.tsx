@@ -3,7 +3,18 @@ import { PageHeader } from "@/components/PageHeader";
 import { ContactForm } from "./ContactForm";
 import { ContactShopInfo } from "./ContactShopInfo";
 
-export const metadata: Metadata = { title: "Contact" };
+export const metadata: Metadata = {
+  title: "Contact Us (070 143 4949) — Quotes, Bulk Printing & Event Solutions",
+  description:
+    "Contact PRINT X ADS.LK on 070 143 4949 or WhatsApp for custom printing quotes, tuition class bulk orders, online event ticketing, and custom e-invitations in Sri Lanka.",
+  alternates: { canonical: "/contact" },
+  openGraph: {
+    title: "Contact PRINT X ADS.LK · 070 143 4949",
+    description:
+      "Get fast quotes for banners, stickers, name boards, leaflets, tuition materials, event ticketing, and e-invitations.",
+    url: "/contact",
+  },
+};
 
 export default function ContactPage() {
   return (
