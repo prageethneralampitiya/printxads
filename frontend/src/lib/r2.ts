@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 export function isR2Configured(): boolean {
   return Boolean(
@@ -55,4 +55,82 @@ export async function getJsonFromR2<T>(key: string): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+export async function deleteFromR2(key: string): Promise<void> {
+  if (!isR2Configured() || !key) return;
+  const client = getR2Client();
+  await client.send(
+    new DeleteObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME!,
+      Key: key,
+    }),
+  );
+}
+
+export function extractR2Key(url: string): string | null {
+  if (!url) return null;
+  const pubBase = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+  if (pubBase && url.startsWith(pubBase + "/")) {
+    return url.slice(pubBase.length + 1);
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.endsWith(".r2.dev")) {
+      return parsed.pathname.replace(/^\/+/, "") || null;
+    }
+  } catch {
+    // not an absolute URL
+  }
+  return null;
+}
+
+export interface TrashedImage {
+  id: string;
+  url: string;
+  key: string;
+  label: string;
+  targetKey?: string; // e.g. "hero:printing", "product:cover-pages:main", "shop:logo"
+  replacedAt: string;
+  expiresAt: string;
+}
+
+export const TRASH_CONFIG_KEY = "config/image-trash.json";
+export const TRASH_TTL_MS = 48 * 60 * 60 * 1000; // 48 hours
+
+export async function loadTrashedImages(): Promise<TrashedImage[]> {
+  const items = await getJsonFromR2<TrashedImage[]>(TRASH_CONFIG_KEY);
+  return Array.isArray(items) ? items : [];
+}
+
+export async function saveTrashedImages(items: TrashedImage[]): Promise<void> {
+  if (!isR2Configured()) return;
+  await uploadToR2(TRASH_CONFIG_KEY, JSON.stringify(items), "application/json");
+}
+
+/** Permanently deletes any trashed images older than 48 hours from R2 storage. */
+export async function purgeExpiredTrash(): Promise<{ active: TrashedImage[]; purgedCount: number }> {
+  if (!isR2Configured()) return { active: [], purgedCount: 0 };
+  const all = await loadTrashedImages();
+  if (all.length === 0) return { active: [], purgedCount: 0 };
+
+  const now = Date.now();
+  const expired: TrashedImage[] = [];
+  const active: TrashedImage[] = [];
+
+  for (const item of all) {
+    const exp = new Date(item.expiresAt).getTime();
+    if (Number.isFinite(exp) && exp <= now) {
+      expired.push(item);
+    } else {
+      active.push(item);
+    }
+  }
+
+  if (expired.length > 0) {
+    await Promise.allSettled(expired.map((item) => deleteFromR2(item.key)));
+    await saveTrashedImages(active);
+  }
+
+  return { active, purgedCount: expired.length };
 }

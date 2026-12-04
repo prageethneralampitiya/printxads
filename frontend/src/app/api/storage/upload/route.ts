@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isR2Configured, uploadToR2 } from "@/lib/r2";
+import { isR2Configured, purgeExpiredTrash, uploadToR2 } from "@/lib/r2";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -32,6 +32,8 @@ export async function POST(req: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const url = await uploadToR2(key, buffer, file.type || "application/octet-stream");
+    // Clean up any replaced images older than 48h in the background
+    void purgeExpiredTrash();
     return NextResponse.json({ url, key, storage: "r2", configured: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Upload failed";

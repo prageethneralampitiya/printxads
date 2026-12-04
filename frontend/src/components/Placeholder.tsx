@@ -22,7 +22,12 @@ export function Placeholder({
           alt={label}
           fill
           priority={priority}
-          unoptimized={src.endsWith(".svg")}
+          unoptimized={
+            src.endsWith(".svg") ||
+            src.startsWith("http") ||
+            src.startsWith("data:") ||
+            src.startsWith("blob:")
+          }
           sizes="(min-width: 1024px) 50vw, 100vw"
           className="object-cover"
         />

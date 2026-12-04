@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { DiscountTier, Option } from "@/data/products";
 import type { CustomProduct } from "@/lib/products-store";
-import { uploadMediaFile } from "@/lib/storage-client";
+import { recallTrashedImage, trashPreviousImage, uploadMediaFile } from "@/lib/storage-client";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 
@@ -179,6 +179,8 @@ export function ProductEditorModal({
     initialProduct?.specialDiscountMinQty ? String(initialProduct.specialDiscountMinQty) : "",
   );
   const [galleryUrlInput, setGalleryUrlInput] = useState("");
+  const [prevMainImage, setPrevMainImage] = useState<string | null>(null);
+  const [removedGallery, setRemovedGallery] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
@@ -191,13 +193,29 @@ export function ProductEditorModal({
     setUploading(true);
     setError("");
     try {
+      const oldUrl = draft.customImage;
       const { url } = await uploadMediaFile(file, "products");
+      if (oldUrl && oldUrl !== url) {
+        setPrevMainImage(oldUrl);
+        void trashPreviousImage(oldUrl, `Product: ${draft.name || "New"} (Main)`, `product:${draft.slug}:main`);
+      }
       setDraft((prev) => ({ ...prev, customImage: url }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload image.");
     } finally {
       setUploading(false);
     }
+  }
+
+  async function handleRecallMainImage() {
+    if (!prevMainImage) return;
+    const currentUrl = draft.customImage;
+    await recallTrashedImage({ url: prevMainImage });
+    if (currentUrl && currentUrl !== prevMainImage) {
+      void trashPreviousImage(currentUrl, `Product: ${draft.name || "New"} (Main)`, `product:${draft.slug}:main`);
+    }
+    setDraft((prev) => ({ ...prev, customImage: prevMainImage }));
+    setPrevMainImage(currentUrl ?? null);
   }
 
   async function handleGalleryUpload(files: FileList | null) {
@@ -519,7 +537,18 @@ export function ProductEditorModal({
           {/* Primary Image + Gallery */}
           <div className="space-y-4 rounded-sm border border-line bg-ivory/60 p-4">
             <div>
-              <label className="block text-sm font-medium text-forest">Main Product Image</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-sm font-medium text-forest">Main Product Image</label>
+                {prevMainImage && (
+                  <button
+                    type="button"
+                    onClick={handleRecallMainImage}
+                    className="rounded-sm border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    ↩ Recall Previous Image (48h)
+                  </button>
+                )}
+              </div>
               <div className="mt-2 flex flex-wrap items-center gap-4">
                 {draft.customImage ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
@@ -560,16 +589,32 @@ export function ProductEditorModal({
                     Add extra photos, angles, or sample prints. Customers can browse them on the product page.
                   </p>
                 </div>
-                <label className="cursor-pointer rounded-sm border border-forest bg-paper px-3 py-1.5 text-xs font-semibold text-forest hover:bg-forest hover:text-white transition">
-                  + Upload More Images
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={(e) => handleGalleryUpload(e.target.files)}
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {removedGallery.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const last = removedGallery[removedGallery.length - 1]!;
+                        await recallTrashedImage({ url: last });
+                        setRemovedGallery((prev) => prev.slice(0, -1));
+                        setDraft((prev) => ({ ...prev, images: [...(prev.images ?? []), last] }));
+                      }}
+                      className="rounded-sm border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                    >
+                      ↩ Recall Removed ({removedGallery.length})
+                    </button>
+                  )}
+                  <label className="cursor-pointer rounded-sm border border-forest bg-paper px-3 py-1.5 text-xs font-semibold text-forest hover:bg-forest hover:text-white transition">
+                    + Upload More Images
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => handleGalleryUpload(e.target.files)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               <div className="mt-2 flex gap-2">
@@ -606,12 +651,14 @@ export function ProductEditorModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setRemovedGallery((prev) => [...prev, imgUrl]);
+                            void trashPreviousImage(imgUrl, `Product: ${draft.name || "New"} (Gallery)`);
                             setDraft({
                               ...draft,
                               images: (draft.images ?? []).filter((_, i) => i !== idx),
-                            })
-                          }
+                            });
+                          }}
                           className="text-rose-300 hover:underline"
                         >
                           ✕

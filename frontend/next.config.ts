@@ -9,6 +9,11 @@ const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "**.r2.dev" },
+    ],
+  },
   async rewrites() {
     const backendUrl = process.env.BACKEND_INTERNAL_URL || "http://localhost:4000";
     return [

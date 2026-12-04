@@ -111,3 +111,87 @@ export async function pushRemoteConfig(payload: {
     return false;
   }
 }
+
+export interface TrashedImageItem {
+  id: string;
+  url: string;
+  key: string;
+  label: string;
+  targetKey?: string;
+  replacedAt: string;
+  expiresAt: string;
+}
+
+/** Queue a replaced R2 image for automatic deletion after 48 hours. */
+export async function trashPreviousImage(
+  previousUrl: string | undefined,
+  label: string,
+  targetKey?: string,
+): Promise<TrashedImageItem[]> {
+  if (!previousUrl || !previousUrl.trim()) return [];
+  try {
+    const res = await fetch("/api/storage/trash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "trash", url: previousUrl, label, targetKey }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: TrashedImageItem[] };
+    return data.items ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Recall a replaced image from the 48h trash so it is kept in R2 and not deleted. */
+export async function recallTrashedImage(opts: {
+  id?: string;
+  url?: string;
+}): Promise<{ recalled: TrashedImageItem | null; items: TrashedImageItem[] }> {
+  try {
+    const res = await fetch("/api/storage/trash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "recall", ...opts }),
+    });
+    if (!res.ok) return { recalled: null, items: [] };
+    const data = (await res.json()) as {
+      recalled?: TrashedImageItem | null;
+      items?: TrashedImageItem[];
+    };
+    return { recalled: data.recalled ?? null, items: data.items ?? [] };
+  } catch {
+    return { recalled: null, items: [] };
+  }
+}
+
+/** List all active (within 48h) replaced images and auto-purge expired ones on R2. */
+export async function listTrashedImages(): Promise<{
+  items: TrashedImageItem[];
+  purgedCount: number;
+}> {
+  try {
+    const res = await fetch("/api/storage/trash", { cache: "no-store" });
+    if (!res.ok) return { items: [], purgedCount: 0 };
+    const data = (await res.json()) as { items?: TrashedImageItem[]; purgedCount?: number };
+    return { items: data.items ?? [], purgedCount: data.purgedCount ?? 0 };
+  } catch {
+    return { items: [], purgedCount: 0 };
+  }
+}
+
+/** Permanently delete a trashed image from R2 immediately. */
+export async function deleteTrashedImageNow(id: string): Promise<TrashedImageItem[]> {
+  try {
+    const res = await fetch("/api/storage/trash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete", id }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: TrashedImageItem[] };
+    return data.items ?? [];
+  } catch {
+    return [];
+  }
+}

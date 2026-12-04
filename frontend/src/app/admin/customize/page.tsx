@@ -17,7 +17,14 @@ import {
   resetCustomProducts,
   saveCustomProducts,
 } from "@/lib/products-store";
-import { uploadMediaFile } from "@/lib/storage-client";
+import {
+  type TrashedImageItem,
+  deleteTrashedImageNow,
+  listTrashedImages,
+  recallTrashedImage,
+  trashPreviousImage,
+  uploadMediaFile,
+} from "@/lib/storage-client";
 import { ProductEditorModal } from "./ProductEditorModal";
 import { ToastBanner } from "../AdminUi";
 
@@ -28,11 +35,14 @@ export default function AdminCustomizePage() {
   const [products, setProducts] = useState<CustomProduct[]>([]);
   const [activeTab, setActiveTab] = useState<TabId>("hero");
   const [editingProd, setEditingProd] = useState<{ index: number | null; product: CustomProduct | null } | null>(null);
+  const [trashedImages, setTrashedImages] = useState<TrashedImageItem[]>([]);
+  const [prevUrls, setPrevUrls] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
 
   useEffect(() => {
     setConfig(loadHomeConfig());
     setProducts(loadCustomProducts());
+    void listTrashedImages().then(({ items }) => setTrashedImages(items));
   }, []);
 
   function handleSave() {
@@ -51,7 +61,11 @@ export default function AdminCustomizePage() {
     setToast({ msg: "All text, products, and default images restored to defaults.", type: "success" });
   }
 
-  async function handleImageUpload(file: File | undefined, onLoaded: (url: string) => void) {
+  async function handleImageUpload(
+    file: File | undefined,
+    onLoaded: (url: string) => void,
+    meta?: { previousUrl?: string; label?: string; targetKey?: string },
+  ) {
     if (!file) return;
     if (file.size > 10_000_000) {
       setToast({ msg: "Please choose an image under 10 MB.", type: "error" });
@@ -59,9 +73,19 @@ export default function AdminCustomizePage() {
     }
     try {
       const { url, storage } = await uploadMediaFile(file, "site");
+      if (meta?.previousUrl && meta.previousUrl !== url) {
+        if (meta.targetKey) {
+          setPrevUrls((prev) => ({ ...prev, [meta.targetKey!]: meta.previousUrl! }));
+        }
+        void trashPreviousImage(meta.previousUrl, meta.label || "Site Image", meta.targetKey).then(
+          (items) => {
+            if (items.length > 0) setTrashedImages(items);
+          },
+        );
+      }
       onLoaded(url);
       if (storage === "r2") {
-        setToast({ msg: "Image uploaded to Cloudflare R2!", type: "success" });
+        setToast({ msg: "Image uploaded to Cloudflare R2! Previous image kept for 48h recovery.", type: "success" });
       }
     } catch (err) {
       setToast({
@@ -69,6 +93,39 @@ export default function AdminCustomizePage() {
         type: "error",
       });
     }
+  }
+
+  function getRecallUrl(targetKey: string): string | undefined {
+    return (
+      prevUrls[targetKey] ??
+      trashedImages.find((t) => t.targetKey === targetKey)?.url
+    );
+  }
+
+  async function handleRecallForTarget(
+    targetKey: string,
+    currentUrl: string,
+    label: string,
+    applyUrl: (restoredUrl: string) => void,
+  ) {
+    const recallUrl = getRecallUrl(targetKey);
+    if (!recallUrl) return;
+    const { items } = await recallTrashedImage({ url: recallUrl });
+    setTrashedImages(items);
+    if (currentUrl && currentUrl !== recallUrl) {
+      setPrevUrls((prev) => ({ ...prev, [targetKey]: currentUrl }));
+      void trashPreviousImage(currentUrl, label, targetKey).then((updated) => {
+        if (updated.length > 0) setTrashedImages(updated);
+      });
+    } else {
+      setPrevUrls((prev) => {
+        const copy = { ...prev };
+        delete copy[targetKey];
+        return copy;
+      });
+    }
+    applyUrl(recallUrl);
+    setToast({ msg: `Recalled previous image for ${label}.`, type: "success" });
   }
 
   function addHeroSlide() {
@@ -348,14 +405,42 @@ export default function AdminCustomizePage() {
                       type="file"
                       accept="image/*"
                       onChange={(e) =>
-                        handleImageUpload(e.target.files?.[0], (url) => {
-                          const next = [...config.heroSlides];
-                          next[idx] = { ...slide, image: url };
-                          setConfig({ ...config, heroSlides: next });
-                        })
+                        handleImageUpload(
+                          e.target.files?.[0],
+                          (url) => {
+                            const next = [...config.heroSlides];
+                            next[idx] = { ...slide, image: url };
+                            setConfig({ ...config, heroSlides: next });
+                          },
+                          {
+                            previousUrl: slide.image,
+                            label: `Hero Slide: ${slide.title}`,
+                            targetKey: `hero:${slide.id}`,
+                          },
+                        )
                       }
                       className="block w-full text-xs text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-sage-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-forest"
                     />
+                    {getRecallUrl(`hero:${slide.id}`) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleRecallForTarget(
+                            `hero:${slide.id}`,
+                            slide.image,
+                            `Hero Slide: ${slide.title}`,
+                            (url) => {
+                              const next = [...config.heroSlides];
+                              next[idx] = { ...slide, image: url };
+                              setConfig({ ...config, heroSlides: next });
+                            },
+                          )
+                        }
+                        className="mt-1 rounded-sm border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        ↩ Recall Previous (48h)
+                      </button>
+                    )}
                   </div>
                   <TextField
                     label="Card Image URL"
@@ -587,14 +672,42 @@ export default function AdminCustomizePage() {
                         type="file"
                         accept="image/*"
                         onChange={(e) =>
-                          handleImageUpload(e.target.files?.[0], (url) => {
-                            const next = [...config.circularSlides];
-                            next[idx] = { ...slide, image: url };
-                            setConfig({ ...config, circularSlides: next });
-                          })
+                          handleImageUpload(
+                            e.target.files?.[0],
+                            (url) => {
+                              const next = [...config.circularSlides];
+                              next[idx] = { ...slide, image: url };
+                              setConfig({ ...config, circularSlides: next });
+                            },
+                            {
+                              previousUrl: slide.image,
+                              label: `Circular Slide: ${slide.title}`,
+                              targetKey: `circular:${slide.id}`,
+                            },
+                          )
                         }
                         className="block w-full text-xs text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-sage-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-forest"
                       />
+                      {getRecallUrl(`circular:${slide.id}`) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleRecallForTarget(
+                              `circular:${slide.id}`,
+                              slide.image,
+                              `Circular Slide: ${slide.title}`,
+                              (url) => {
+                                const next = [...config.circularSlides];
+                                next[idx] = { ...slide, image: url };
+                                setConfig({ ...config, circularSlides: next });
+                              },
+                            )
+                          }
+                          className="mt-1 rounded-sm border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                        >
+                          ↩ Recall Previous (48h)
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -708,14 +821,42 @@ export default function AdminCustomizePage() {
                       type="file"
                       accept="image/*"
                       onChange={(e) =>
-                        handleImageUpload(e.target.files?.[0], (url) => {
-                          const next = [...config.ecosystemCards];
-                          next[idx] = { ...card, img: url };
-                          setConfig({ ...config, ecosystemCards: next });
-                        })
+                        handleImageUpload(
+                          e.target.files?.[0],
+                          (url) => {
+                            const next = [...config.ecosystemCards];
+                            next[idx] = { ...card, img: url };
+                            setConfig({ ...config, ecosystemCards: next });
+                          },
+                          {
+                            previousUrl: card.img,
+                            label: `Ecosystem Card: ${card.title}`,
+                            targetKey: `eco:${card.id}`,
+                          },
+                        )
                       }
                       className="block w-full text-xs text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-sage-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-forest"
                     />
+                    {getRecallUrl(`eco:${card.id}`) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleRecallForTarget(
+                            `eco:${card.id}`,
+                            card.img,
+                            `Ecosystem Card: ${card.title}`,
+                            (url) => {
+                              const next = [...config.ecosystemCards];
+                              next[idx] = { ...card, img: url };
+                              setConfig({ ...config, ecosystemCards: next });
+                            },
+                          )
+                        }
+                        className="mt-1 rounded-sm border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        ↩ Recall Previous (48h)
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -874,14 +1015,42 @@ export default function AdminCustomizePage() {
                       type="file"
                       accept="image/*"
                       onChange={(e) =>
-                        handleImageUpload(e.target.files?.[0], (url) => {
-                          const next = [...config.formats];
-                          next[idx] = { ...fmt, img: url };
-                          setConfig({ ...config, formats: next });
-                        })
+                        handleImageUpload(
+                          e.target.files?.[0],
+                          (url) => {
+                            const next = [...config.formats];
+                            next[idx] = { ...fmt, img: url };
+                            setConfig({ ...config, formats: next });
+                          },
+                          {
+                            previousUrl: fmt.img,
+                            label: `Format Card: ${fmt.label}`,
+                            targetKey: `fmt:${fmt.id}`,
+                          },
+                        )
                       }
                       className="block w-full text-[11px] text-muted file:mr-2 file:rounded-sm file:border-0 file:bg-sage-soft file:px-2 file:py-1 file:text-[11px] file:font-semibold file:text-forest"
                     />
+                    {getRecallUrl(`fmt:${fmt.id}`) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleRecallForTarget(
+                            `fmt:${fmt.id}`,
+                            fmt.img,
+                            `Format Card: ${fmt.label}`,
+                            (url) => {
+                              const next = [...config.formats];
+                              next[idx] = { ...fmt, img: url };
+                              setConfig({ ...config, formats: next });
+                            },
+                          )
+                        }
+                        className="rounded-sm border border-amber-400 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        ↩ Recall (48h)
+                      </button>
+                    )}
                     <div className="flex items-center justify-between">
                       <button
                         type="button"
@@ -1025,12 +1194,35 @@ export default function AdminCustomizePage() {
                 type="file"
                 accept="image/*"
                 onChange={(e) =>
-                  handleImageUpload(e.target.files?.[0], (url) =>
-                    setConfig({ ...config, shop: { ...config.shop, logoUrl: url } }),
+                  handleImageUpload(
+                    e.target.files?.[0],
+                    (url) =>
+                      setConfig({ ...config, shop: { ...config.shop, logoUrl: url } }),
+                    {
+                      previousUrl: config.shop.logoUrl,
+                      label: "Brand Logo",
+                      targetKey: "shop:logo",
+                    },
                   )
                 }
                 className="block w-full text-xs text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-forest file:px-3 py-1.5 file:text-xs file:font-semibold file:text-white"
               />
+              {getRecallUrl("shop:logo") && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleRecallForTarget(
+                      "shop:logo",
+                      config.shop.logoUrl,
+                      "Brand Logo",
+                      (url) => setConfig({ ...config, shop: { ...config.shop, logoUrl: url } }),
+                    )
+                  }
+                  className="mt-1 rounded-sm border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  ↩ Recall Previous Logo (48h)
+                </button>
+              )}
             </div>
           </div>
 
@@ -1130,6 +1322,79 @@ export default function AdminCustomizePage() {
               }
               className="mt-1.5 w-full rounded-sm border border-line bg-ivory px-3 py-2 text-sm text-ink focus:border-forest focus:outline-none"
             />
+          </div>
+        </div>
+      )}
+
+      {/* 48-Hour Replaced Image Recovery Bin */}
+      {trashedImages.length > 0 && (
+        <div className="space-y-4 rounded-sm border border-amber-300 bg-amber-50/60 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold text-forest">
+                Recently Replaced Images (48-Hour Recovery Bin)
+              </h3>
+              <p className="text-xs text-muted">
+                Old R2 images are kept for 48 hours so you can recall them, then automatically deleted from your Cloudflare R2 storage to save space.
+              </p>
+            </div>
+            <span className="rounded-full bg-amber-200/70 px-3 py-1 font-mono text-[11px] font-semibold text-amber-900">
+              {trashedImages.length} waiting for auto-delete
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {trashedImages.map((item) => {
+              const msLeft = Math.max(0, new Date(item.expiresAt).getTime() - Date.now());
+              const hrsLeft = Math.floor(msLeft / (1000 * 60 * 60));
+              const minsLeft = Math.floor((msLeft % (1000 * 60 * 60)) / (1000 * 60));
+              return (
+                <div key={item.id} className="flex items-center gap-3 rounded-sm border border-line bg-paper p-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.url}
+                    alt={item.label}
+                    className="h-14 w-16 shrink-0 rounded-sm border border-line object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-forest">{item.label}</p>
+                    <p className="font-mono text-[10px] text-amber-700">
+                      Deletes in {hrsLeft}h {minsLeft}m
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const { items } = await recallTrashedImage({ id: item.id });
+                          setTrashedImages(items);
+                          if (typeof navigator !== "undefined" && navigator.clipboard) {
+                            void navigator.clipboard.writeText(item.url);
+                          }
+                          setToast({
+                            msg: `Recalled "${item.label}" from 48h trash & copied URL to clipboard.`,
+                            type: "success",
+                          });
+                        }}
+                        className="rounded-sm border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        ↩ Recall &amp; Copy URL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const items = await deleteTrashedImageNow(item.id);
+                          setTrashedImages(items);
+                          setToast({ msg: "Permanently deleted from R2 storage.", type: "success" });
+                        }}
+                        className="text-[11px] text-danger hover:underline"
+                      >
+                        Delete Now
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
