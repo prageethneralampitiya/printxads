@@ -57,13 +57,15 @@ export function HomeSections() {
                 <h3 className="mt-2 font-display text-xl font-bold text-white">{s.title}</h3>
                 <p className="mt-1 text-xs text-white/60">{s.subtitle}</p>
                 <p className="mt-3 flex-1 text-xs leading-relaxed text-white/75">{s.text}</p>
-                <Link
-                  href={s.href}
-                  className="mt-5 inline-flex items-center gap-1.5 self-start text-xs font-semibold uppercase tracking-wider text-[#a799ff] transition-colors group-hover:text-white"
-                >
-                  <span>{s.cta}</span>
-                  <span className="transition-transform group-hover:translate-x-1">→</span>
-                </Link>
+                {s.cta?.trim() && (
+                  <Link
+                    href={s.href}
+                    className="mt-5 inline-flex items-center gap-1.5 self-start text-xs font-semibold uppercase tracking-wider text-[#a799ff] transition-colors group-hover:text-white"
+                  >
+                    <span>{s.cta}</span>
+                    <span className="transition-transform group-hover:translate-x-1">→</span>
+                  </Link>
+                )}
               </div>
             </Reveal>
           ))}

@@ -186,31 +186,41 @@ export function RotatingHero() {
               {current.description}
             </p>
 
-            {/* CTAs */}
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link
-                href={current.primaryCtaHref}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-8 py-3.5 text-xs font-black uppercase tracking-[0.18em] text-[#161618] shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl"
-              >
-                {current.primaryCtaLabel} →
-              </Link>
-              <Link
-                href={current.secondaryCtaHref}
-                className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-white/40 bg-transparent px-7 py-3 text-xs font-bold uppercase tracking-[0.18em] text-white backdrop-blur-sm transition-all hover:border-white hover:bg-white/10"
-              >
-                {current.secondaryCtaLabel}
-              </Link>
-            </div>
+            {/* CTAs — hidden automatically when label is cleared in Admin */}
+            {(current.primaryCtaLabel?.trim() || current.secondaryCtaLabel?.trim()) && (
+              <div className="mt-8 flex flex-wrap items-center gap-4">
+                {current.primaryCtaLabel?.trim() && (
+                  <Link
+                    href={current.primaryCtaHref || "/"}
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-8 py-3.5 text-xs font-black uppercase tracking-[0.18em] text-[#161618] shadow-lg transition-all hover:-translate-y-0.5 hover:shadow-xl"
+                  >
+                    {current.primaryCtaLabel} →
+                  </Link>
+                )}
+                {current.secondaryCtaLabel?.trim() && (
+                  <Link
+                    href={current.secondaryCtaHref || "/"}
+                    className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-white/40 bg-transparent px-7 py-3 text-xs font-bold uppercase tracking-[0.18em] text-white backdrop-blur-sm transition-all hover:border-white hover:bg-white/10"
+                  >
+                    {current.secondaryCtaLabel}
+                  </Link>
+                )}
+              </div>
+            )}
 
-            {/* Specs Bar */}
-            <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
-              {current.specs.map(([label, val]) => (
-                <div key={label}>
-                  <dt className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/45">{label}</dt>
-                  <dd className="mt-1.5 text-sm font-bold text-white">{val}</dd>
-                </div>
-              ))}
-            </dl>
+            {/* Specs Bar — only renders filled specs */}
+            {current.specs.some(([label, val]) => label?.trim() || val?.trim()) && (
+              <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
+                {current.specs
+                  .filter(([label, val]) => label?.trim() || val?.trim())
+                  .map(([label, val], idx) => (
+                    <div key={label + idx}>
+                      <dt className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/45">{label}</dt>
+                      <dd className="mt-1.5 text-sm font-bold text-white">{val}</dd>
+                    </div>
+                  ))}
+              </dl>
+            )}
           </div>
 
           {/* Right Column: Circular Glass Seal Card with Matching Crossfading Image */}
