@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { CustomProduct } from "@/lib/products-store";
 import { createPrintOrder } from "@/lib/api";
@@ -22,8 +22,41 @@ export function Configurator({ product }: { product: CustomProduct }) {
   const [materialId, setMaterialId] = useState(product.materials[0]!.id);
   const [finishId, setFinishId] = useState(product.finishes[0]!.id);
   const [quantity, setQuantity] = useState(product.quantities[0]!);
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+
+  // Keep selected variations valid when custom product data loads or updates from localStorage
+  useEffect(() => {
+    if (!product.sizes.some((s) => s.id === sizeId)) {
+      setSizeId(product.sizes[0]!.id);
+    }
+    if (colors.length > 0 && !colors.some((c) => c.id === colorId)) {
+      setColorId(colors[0]!.id);
+    } else if (colors.length === 0 && colorId !== "") {
+      setColorId("");
+    }
+    if (!product.materials.some((m) => m.id === materialId)) {
+      setMaterialId(product.materials[0]!.id);
+    }
+    if (!product.finishes.some((f) => f.id === finishId)) {
+      setFinishId(product.finishes[0]!.id);
+    }
+    if (!product.quantities.includes(quantity)) {
+      setQuantity(product.quantities[0]!);
+    }
+  }, [product, colors, sizeId, colorId, materialId, finishId, quantity]);
+
+  const galleryImages = useMemo(() => {
+    const raw = [
+      ...(product.customImage ? [product.customImage] : []),
+      ...(product.images ?? []),
+    ].filter(Boolean);
+    const unique = Array.from(new Set(raw));
+    return unique.length > 0 ? unique : [`/temp/${product.slug}.svg`];
+  }, [product.customImage, product.images, product.slug]);
+
   const [file, setFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<string | null>(null);
+  const activePreviewSrc = mediaPreview || galleryImages[activeImageIdx] || galleryImages[0]!;
   const [fileError, setFileError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -171,7 +204,11 @@ export function Configurator({ product }: { product: CustomProduct }) {
                 >
                   <span className="font-semibold">{o.label}</span>
                   <span className="font-mono text-[11px] text-[#a799ff]">
-                    {(o.factor ?? 1) === 1 ? "Base" : `${o.factor}×`}
+                    {o.priceMinor != null && o.priceMinor > 0
+                      ? formatLkr(o.priceMinor)
+                      : o.addPerUnitMinor != null && o.addPerUnitMinor > 0
+                        ? `${formatLkr(product.baseUnitMinor + o.addPerUnitMinor)} (+${formatLkr(o.addPerUnitMinor)})`
+                        : formatLkr(Math.round(product.baseUnitMinor * (o.factor ?? 1)))}
                   </span>
                 </button>
               );
@@ -205,11 +242,15 @@ export function Configurator({ product }: { product: CustomProduct }) {
                       aria-hidden="true"
                     />
                     <span>{c.label}</span>
-                    {(c.addPerUnitMinor ?? 0) > 0 && (
+                    {c.priceMinor != null && c.priceMinor > 0 ? (
+                      <span className="font-mono text-[10px] text-[#a799ff]">
+                        {formatLkr(c.priceMinor)}
+                      </span>
+                    ) : (c.addPerUnitMinor ?? 0) > 0 ? (
                       <span className="font-mono text-[10px] text-[#a799ff]">
                         +{formatLkr(c.addPerUnitMinor ?? 0)}/u
                       </span>
-                    )}
+                    ) : null}
                   </button>
                 );
               })}
@@ -223,9 +264,21 @@ export function Configurator({ product }: { product: CustomProduct }) {
               Material
             </label>
             <select id="cfg-mat" value={materialId} onChange={(e) => setMaterialId(e.target.value)} className={selectClass}>
-              {product.materials.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
+              {product.materials.map((o) => {
+                const suffix =
+                  o.priceMinor != null && o.priceMinor > 0
+                    ? ` (${formatLkr(o.priceMinor)})`
+                    : (o.addPerUnitMinor ?? 0) > 0
+                      ? ` (+${formatLkr(o.addPerUnitMinor ?? 0)})`
+                      : (o.factor ?? 1) !== 1
+                        ? ` (${o.factor}×)`
+                        : "";
+                return (
+                  <option key={o.id} value={o.id}>
+                    {o.label}{suffix}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -233,9 +286,21 @@ export function Configurator({ product }: { product: CustomProduct }) {
               Finish
             </label>
             <select id="cfg-fin" value={finishId} onChange={(e) => setFinishId(e.target.value)} className={selectClass}>
-              {product.finishes.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
+              {product.finishes.map((o) => {
+                const suffix =
+                  o.priceMinor != null && o.priceMinor > 0
+                    ? ` (${formatLkr(o.priceMinor)})`
+                    : (o.addPerUnitMinor ?? 0) > 0
+                      ? ` (+${formatLkr(o.addPerUnitMinor ?? 0)})`
+                      : (o.factor ?? 1) !== 1
+                        ? ` (${o.factor}×)`
+                        : "";
+                return (
+                  <option key={o.id} value={o.id}>
+                    {o.label}{suffix}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -361,7 +426,34 @@ export function Configurator({ product }: { product: CustomProduct }) {
       </form>
 
       <aside className="space-y-4" aria-label="Estimate">
-        <Placeholder src={mediaPreview || product.customImage || `/temp/${product.slug}.svg`} label={`${product.name} preview`} className="aspect-[4/3] rounded-2xl border-white/10 bg-[#181820]" />
+        <div className="space-y-2.5">
+          <Placeholder
+            src={activePreviewSrc}
+            label={`${product.name} preview`}
+            className="aspect-[4/3] rounded-2xl border-white/10 bg-[#181820]"
+          />
+          {!mediaPreview && galleryImages.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {galleryImages.map((imgSrc, idx) => {
+                const active = idx === activeImageIdx;
+                return (
+                  <button
+                    key={imgSrc + idx}
+                    type="button"
+                    onClick={() => setActiveImageIdx(idx)}
+                    aria-label={`View product image ${idx + 1}`}
+                    className={`overflow-hidden rounded-lg border-2 transition ${
+                      active ? "border-[#5b46f6] ring-2 ring-[#5b46f6]/40" : "border-white/15 opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={imgSrc} alt={`${product.name} ${idx + 1}`} className="h-14 w-18 object-cover" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         <div className="glass-panel rounded-2xl p-6" aria-live="polite">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#a799ff]">
             Live Estimate
@@ -370,8 +462,10 @@ export function Configurator({ product }: { product: CustomProduct }) {
             <dl className="mt-4 space-y-2.5 text-sm">
               <div className="flex justify-between"><dt className="text-white/60">Selected Size</dt><dd className="text-white">{sizeLabel}</dd></div>
               {colorLabel && <div className="flex justify-between"><dt className="text-white/60">Selected Color</dt><dd className="text-white">{colorLabel}</dd></div>}
-              <div className="flex justify-between"><dt className="text-white/60">Unit price</dt><dd className="text-white">{formatLkr(est.unitMinor)}</dd></div>
-              <div className="flex justify-between"><dt className="text-white/60">Subtotal</dt><dd className="text-white">{formatLkr(est.subtotalMinor)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Material</dt><dd className="text-white">{materialLabel}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Finish</dt><dd className="text-white">{finishLabel}</dd></div>
+              <div className="flex justify-between border-t border-white/10 pt-2.5"><dt className="text-white/60">Unit price</dt><dd className="text-white">{formatLkr(est.unitMinor)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Subtotal ({quantity.toLocaleString("en-LK")} × {formatLkr(est.unitMinor)})</dt><dd className="text-white">{formatLkr(est.subtotalMinor)}</dd></div>
               {est.discountPct > 0 && (
                 <div className="flex justify-between"><dt className="text-white/60">Volume discount</dt><dd className="text-emerald-400">−{est.discountPct}%</dd></div>
               )}

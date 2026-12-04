@@ -14,6 +14,24 @@ export function discountPct(quantity: number): number {
   return 0;
 }
 
+function applyOptionPrice(currentMinor: number, opt?: Option): number {
+  if (!opt) return currentMinor;
+  if (opt.priceMinor != null && opt.priceMinor > 0) {
+    return opt.priceMinor;
+  }
+  return currentMinor * (opt.factor ?? 1) + (opt.addPerUnitMinor ?? 0);
+}
+
+/** Lowest starting unit price for catalog cards, respecting exact-price variations. */
+export function minProductUnitMinor(product: Product): number {
+  const sizePrices = product.sizes.map((s) =>
+    s.priceMinor != null && s.priceMinor > 0
+      ? s.priceMinor
+      : Math.round(product.baseUnitMinor * (s.factor ?? 1) + (s.addPerUnitMinor ?? 0)),
+  );
+  return sizePrices.length > 0 ? Math.min(...sizePrices) : product.baseUnitMinor;
+}
+
 /**
  * Indicative estimate only. Final price is confirmed server-side / by staff.
  * Returns null for invalid selections (never throws on user input).
@@ -27,11 +45,12 @@ export function estimate(product: Product, sel: Selection): Estimate | null {
   if (product.colors?.length && sel.colorId && !color) return null;
   if (!Number.isInteger(sel.quantity) || sel.quantity < product.minQty || sel.quantity > 100000) return null;
 
-  const unitMinor = Math.round(
-    product.baseUnitMinor * (size.factor ?? 1) * (material.factor ?? 1) * (color?.factor ?? 1) +
-      (finish.addPerUnitMinor ?? 0) +
-      (color?.addPerUnitMinor ?? 0),
-  );
+  let unit = applyOptionPrice(product.baseUnitMinor, size);
+  unit = applyOptionPrice(unit, material);
+  unit = applyOptionPrice(unit, color);
+  unit = applyOptionPrice(unit, finish);
+
+  const unitMinor = Math.round(unit);
   const subtotalMinor = unitMinor * sel.quantity;
   const pct = discountPct(sel.quantity);
   const totalMinor = Math.round((subtotalMinor * (100 - pct)) / 100);

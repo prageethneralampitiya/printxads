@@ -23,4 +23,17 @@ describe("estimate", () => {
     const q = [1, 250, 500, 1000, 5000].map(discountPct);
     expect([...q].sort((a, b) => a - b)).toEqual(q);
   });
+  it("uses exact priceMinor when a variation specifies a real price", () => {
+    const custom = {
+      ...cards,
+      sizes: [
+        { id: "std", label: "Standard", priceMinor: 25000 },
+        { id: "lg", label: "Large", priceMinor: 45000 },
+      ],
+      colors: [{ id: "gold", label: "Gold", addPerUnitMinor: 5000 }],
+    };
+    const r = estimate(custom, { sizeId: "lg", colorId: "gold", materialId: "350g", finishId: "none", quantity: 100 })!;
+    expect(r.unitMinor).toBe(50000);
+    expect(r.totalMinor).toBe(5_000_000);
+  });
 });

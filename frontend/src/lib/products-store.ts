@@ -5,6 +5,7 @@ import { type Product, products as defaultProducts } from "@/data/products";
 
 export interface CustomProduct extends Product {
   customImage?: string;
+  images?: string[];
 }
 
 const PRODUCTS_KEY = "printx_products_v1";

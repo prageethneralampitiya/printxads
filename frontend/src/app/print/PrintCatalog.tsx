@@ -6,6 +6,7 @@ import type { Product } from "@/data/products";
 import { useCustomProducts } from "@/lib/products-store";
 import { Placeholder } from "@/components/Placeholder";
 import { formatLkr } from "@/lib/format";
+import { minProductUnitMinor } from "@/lib/pricing";
 
 export function PrintCatalog({ products: initialProducts }: { products: Product[] }) {
   const products = useCustomProducts(initialProducts);
@@ -79,20 +80,25 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
               >
                 <div className="relative overflow-hidden">
                   <Placeholder
-                    src={p.customImage || `/temp/${p.slug}.svg`}
+                    src={p.customImage || p.images?.[0] || `/temp/${p.slug}.svg`}
                     label={p.name}
                     className="aspect-[4/3] border-0 border-b border-white/10 bg-[#181820] transition-transform duration-500 group-hover:scale-105"
                   />
                   <span className="absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#a799ff] backdrop-blur-md">
                     {p.category}
                   </span>
+                  {(p.images?.length ?? 0) > 0 && (
+                    <span className="absolute right-3 top-3 rounded-full bg-black/60 px-2.5 py-1 font-mono text-[10px] font-semibold text-white/90 backdrop-blur-md">
+                      +{(p.images?.length ?? 0)} photos
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-1 flex-col p-6">
                   <h2 className="font-display text-xl font-bold text-white">{p.name}</h2>
                   <p className="mt-1.5 flex-1 text-sm text-white/70">{p.summary}</p>
                   <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-sm">
                     <span className="font-semibold text-white">
-                      From {formatLkr(p.baseUnitMinor * p.minQty)}{" "}
+                      From {formatLkr(minProductUnitMinor(p) * p.minQty)}{" "}
                       <span className="text-xs font-normal text-white/50">· min {p.minQty}</span>
                     </span>
                     <span className="text-xs font-semibold uppercase tracking-wider text-[#a799ff] group-hover:text-white">

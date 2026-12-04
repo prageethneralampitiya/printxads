@@ -179,13 +179,20 @@ export default function AdminCustomizePage() {
       next = [...products];
       next[editingProd.index] = saved;
     }
-    setProducts(next);
-    saveCustomProducts(next);
-    setEditingProd(null);
-    setToast({
-      msg: `"${saved.name}" saved to Print Shop catalog!`,
-      type: "success",
-    });
+    try {
+      saveCustomProducts(next);
+      setProducts(next);
+      setEditingProd(null);
+      setToast({
+        msg: `"${saved.name}" saved to Print Shop catalog!`,
+        type: "success",
+      });
+    } catch {
+      setToast({
+        msg: "Could not save product: browser storage is full. Try removing or using URLs for extra images.",
+        type: "error",
+      });
+    }
   }
 
   return (
@@ -959,7 +966,7 @@ export default function AdminCustomizePage() {
                       <h4 className="truncate font-display text-base font-bold text-forest">{prod.name}</h4>
                       <p className="truncate text-xs text-muted">{prod.summary}</p>
                       <p className="mt-1 font-mono text-[11px] text-forest/75">
-                        {prod.category} · From LKR {Math.round(prod.baseUnitMinor / 100)}/unit · {prod.sizes.length} sizes · {(prod.colors?.length ?? 0)} colors
+                        {prod.category} · From LKR {Math.round(prod.baseUnitMinor / 100)}/unit · {prod.sizes.length} sizes · {(prod.colors?.length ?? 0)} colors · {(prod.images?.length ?? 0) + (prod.customImage ? 1 : 0)} photos
                       </p>
                     </div>
                   </div>

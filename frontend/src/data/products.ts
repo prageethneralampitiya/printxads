@@ -1,4 +1,11 @@
-export type Option = { id: string; label: string; factor?: number; addPerUnitMinor?: number; hex?: string };
+export type Option = {
+  id: string;
+  label: string;
+  factor?: number;
+  addPerUnitMinor?: number;
+  priceMinor?: number; // Exact unit price in LKR minor units when this variation is selected
+  hex?: string;
+};
 
 export type Product = {
   slug: string;
