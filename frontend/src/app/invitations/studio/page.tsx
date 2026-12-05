@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { NilameInvitation, type InvitationEntryType } from "@/components/NilameInvitation";
 import { LuxuryMobileInvitation } from "@/components/LuxuryMobileInvitation";
+import { VideoCinemaInvitation, VIDEO_CINEMA_THEMES } from "@/components/VideoCinemaInvitation";
 import { formatLkr } from "@/lib/format";
 import { useHomeConfig } from "@/lib/home-config";
 import {
   PLATFORM_TEMPLATES,
   type InvitationLayoutStyle,
   type SectionKey,
+  type VideoCinemaThemeId,
   useInvitePlatform,
 } from "@/lib/invite-platform-store";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
@@ -62,6 +64,10 @@ export default function InvitationStudioPlatformPage() {
       templateId: tplId,
       layoutStyle: tpl.layoutStyle,
       entryType: tpl.entryType,
+      videoCinema: {
+        ...state.videoCinema,
+        themeId: ("cinemaThemeId" in tpl && tpl.cinemaThemeId) ? tpl.cinemaThemeId : state.videoCinema.themeId,
+      },
       data: {
         ...state.data,
         bgFront: tpl.bgFront,
@@ -413,7 +419,172 @@ export default function InvitationStudioPlatformPage() {
                 >
                   <option value="classic">✨ Classic Interactive Entry</option>
                   <option value="luxury-mobile">👑 Luxury Mobile (Sticky Nav, Arch RSVP &amp; Petals)</option>
+                  <option value="video-cinema">🎬 Video Cinema (Built-in Animated Film &amp; Wax Seal)</option>
                 </select>
+
+                {/* Video Cinema Studio Controls — built-in animation/video, customer only edits details */}
+                {state.layoutStyle === "video-cinema" && (
+                  <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                        🎬 Built-in Video Template Settings
+                      </p>
+                      <span className="text-[10px] text-amber-800/75">Animation &amp; music included</span>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-medium text-zinc-700">Cinema Theme Scene</label>
+                        <select
+                          value={state.videoCinema.themeId}
+                          onChange={(e) => {
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, themeId: e.target.value as VideoCinemaThemeId },
+                            });
+                            setPreviewKey((k) => k + 1);
+                          }}
+                          className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium"
+                        >
+                          {Object.values(VIDEO_CINEMA_THEMES).map((th) => (
+                            <option key={th.id} value={th.id}>
+                              {th.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-zinc-700">Personalized Guest Greeting</label>
+                        <input
+                          value={state.videoCinema.guestGreeting}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, guestGreeting: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-medium text-zinc-700">Wax Seal Prompt</label>
+                        <input
+                          value={state.videoCinema.sealPrompt}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, sealPrompt: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end gap-1.5 pb-1 text-xs text-zinc-700">
+                        <label className="inline-flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={state.videoCinema.enableScratchDate}
+                            onChange={(e) =>
+                              setState({
+                                ...state,
+                                videoCinema: { ...state.videoCinema, enableScratchDate: e.target.checked },
+                              })
+                            }
+                          />
+                          Scratch-to-Reveal Wedding Date
+                        </label>
+                        <label className="inline-flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={state.videoCinema.enablePetals}
+                            onChange={(e) =>
+                              setState({
+                                ...state,
+                                videoCinema: { ...state.videoCinema, enablePetals: e.target.checked },
+                              })
+                            }
+                          />
+                          Floating Ambient Petals
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-medium text-zinc-700">Ceremony Title &amp; Time</label>
+                        <input
+                          value={state.videoCinema.ceremonyTitle}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, ceremonyTitle: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          value={state.videoCinema.ceremonyTime}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, ceremonyTime: e.target.value },
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium text-zinc-700">Reception Title &amp; Time</label>
+                        <input
+                          value={state.videoCinema.receptionTitle}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, receptionTitle: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          value={state.videoCinema.receptionTime}
+                          onChange={(e) =>
+                            setState({
+                              ...state,
+                              videoCinema: { ...state.videoCinema, receptionTime: e.target.value },
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-zinc-700">Dress Code Color Palette Swatches</label>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        {state.videoCinema.paletteSwatches.map((hex, i) => (
+                          <input
+                            key={i}
+                            type="color"
+                            value={hex}
+                            aria-label={`Palette color ${i + 1}`}
+                            onChange={(e) => {
+                              const next = [...state.videoCinema.paletteSwatches];
+                              next[i] = e.target.value;
+                              setState({
+                                ...state,
+                                videoCinema: { ...state.videoCinema, paletteSwatches: next },
+                              });
+                            }}
+                            className="h-7 w-9 cursor-pointer rounded border border-zinc-300 bg-white p-0.5"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Entry Interaction Selector */}
                 {state.layoutStyle === "classic" && (
@@ -1033,7 +1204,18 @@ export default function InvitationStudioPlatformPage() {
             </div>
 
             <div className="w-full max-w-[320px]">
-              {state.layoutStyle === "luxury-mobile" ? (
+              {state.layoutStyle === "video-cinema" ? (
+                <VideoCinemaInvitation
+                  key={`cinema-${previewKey}-${state.videoCinema.themeId}`}
+                  data={state.data}
+                  config={state.videoCinema}
+                  compact
+                  enabledSections={enabledSections}
+                  dressCode={state.dressCode}
+                  galleryImages={state.galleryImages}
+                  contacts={state.contacts}
+                />
+              ) : state.layoutStyle === "luxury-mobile" ? (
                 <LuxuryMobileInvitation
                   key={`lux-${previewKey}-${state.templateId}`}
                   data={state.data}

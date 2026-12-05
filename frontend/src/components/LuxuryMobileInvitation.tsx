@@ -378,7 +378,7 @@ export function LuxuryMobileInvitation({
       {/* Scrollable Body */}
       <div
         ref={scrollRef}
-        className="relative z-10 flex-1 space-y-6 overflow-y-auto px-4 pb-24 pt-5"
+        className="no-scrollbar relative z-10 flex-1 space-y-6 overflow-y-auto px-4 pb-24 pt-5"
       >
         {/* HOME / HERO CARD */}
         {show("hero") && (
