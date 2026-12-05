@@ -182,7 +182,7 @@ export function CircularSlider() {
         }
 
         .px-slide-title {
-          font-size: clamp(2.5rem, 5vw, 4.25rem);
+          font-size: clamp(1.75rem, 5vw, 4.25rem);
           font-weight: 700;
           line-height: 1.05;
           color: #ffffff;
@@ -275,6 +275,16 @@ export function CircularSlider() {
           filter: brightness(0.96);
         }
 
+        @media (min-width: 1536px) {
+          .px-slide-content {
+            max-width: 1320px;
+          }
+          .px-media-circle {
+            width: 420px;
+            height: 420px;
+          }
+        }
+
         @media (max-width: 900px) {
           .px-media-circle {
             width: 270px;
@@ -291,12 +301,17 @@ export function CircularSlider() {
             gap: 18px;
           }
           .px-media-circle {
-            width: 210px;
-            height: 210px;
+            width: 200px;
+            height: 200px;
           }
           .px-slide-text-wrap {
             margin-left: 0;
             text-align: center;
+            min-height: 112px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            width: 100%;
           }
           .px-bottom-bar {
             flex-direction: column;

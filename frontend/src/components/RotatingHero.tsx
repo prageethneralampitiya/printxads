@@ -104,7 +104,7 @@ export function RotatingHero() {
 
   return (
     <section
-      className="relative overflow-hidden border-b border-white/10 text-white transition-all duration-700"
+      className="relative flex min-h-[calc(100svh-4rem)] flex-col justify-center overflow-hidden border-b border-white/10 text-white transition-all duration-700"
       style={{ background: current.radialBg }}
       aria-label="Print X Studio Presentation"
     >
@@ -115,20 +115,20 @@ export function RotatingHero() {
         aria-hidden="true"
       />
 
-      <div className="container-x relative z-10 py-14 md:py-20">
+      <div className="container-x relative z-10 py-8 sm:py-12 lg:py-14 2xl:py-16">
         {/* Top Service Navigation Pill Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-          <p className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-white/90">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4 sm:pb-6">
+          <p className="inline-flex min-h-[1.25rem] items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-white/90 sm:text-xs sm:tracking-[0.22em]">
             <span
-              className="h-2 w-2 rounded-full transition-colors duration-500"
+              className="h-2 w-2 shrink-0 rounded-full transition-colors duration-500"
               style={{ backgroundColor: current.accentHex, boxShadow: `0 0 12px ${current.accentHex}` }}
               aria-hidden="true"
             />
-            {current.category}
+            <span className="truncate">{current.category}</span>
           </p>
 
           {/* Interactive Navigation Tabs */}
-          <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-md">
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/15 bg-black/30 p-1 backdrop-blur-md">
             {slides.map((s, idx) => {
               const active = idx === index;
               return (
@@ -136,7 +136,7 @@ export function RotatingHero() {
                   key={s.id}
                   type="button"
                   onClick={() => triggerSpin(idx)}
-                  className={`relative rounded-full px-4 py-1.5 text-xs tracking-wider transition-all duration-200 ${
+                  className={`relative shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] tracking-wider transition-all duration-200 sm:px-4 sm:text-xs ${
                     active
                       ? "bg-white text-[#161618] font-bold shadow-md"
                       : "text-white/70 hover:text-white hover:bg-white/10"
@@ -151,17 +151,20 @@ export function RotatingHero() {
         </div>
 
         {/* Hero Grid */}
-        <div className="mt-10 grid items-center gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+        <div className="mt-6 grid items-center gap-8 sm:mt-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14 2xl:gap-20">
           {/* Left Column: 3D 90-degree Rotating Headline */}
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-white/55">
+            <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-white/55 sm:text-[11px] sm:tracking-[0.28em]">
               {config.heroEyebrow}
             </p>
 
-            {/* 3D 90-Degree Flipping Title */}
-            <div className="mt-4 overflow-visible py-2" style={{ perspective: "1000px" }}>
+            {/* 3D 90-Degree Flipping Title — fixed min-height prevents mobile vertical jumping */}
+            <div
+              className="mt-3 flex min-h-[5.5rem] items-center overflow-visible py-1 sm:mt-4 sm:min-h-[7.25rem] md:min-h-[8.5rem] lg:min-h-[10.5rem]"
+              style={{ perspective: "1000px" }}
+            >
               <h1
-                className="font-display text-5xl font-black leading-[1.0] tracking-tight text-white drop-shadow-[0_4px_32px_rgba(0,0,0,0.5)] sm:text-6xl md:text-7xl lg:text-[80px] xl:text-[90px]"
+                className="font-display text-[clamp(2.25rem,8vw,5.625rem)] font-black leading-[1.02] tracking-tight text-white drop-shadow-[0_4px_32px_rgba(0,0,0,0.5)] line-clamp-2"
                 style={{
                   fontWeight: 900,
                   letterSpacing: "-0.02em",
@@ -223,9 +226,9 @@ export function RotatingHero() {
             )}
           </div>
 
-          {/* Right Column: Circular Glass Seal Card with Matching Crossfading Image */}
-          <div className="flex justify-center lg:justify-end">
-            <div className="glass-panel relative w-full max-w-md overflow-hidden rounded-2xl p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] md:p-10">
+          {/* Right Column: Circular Glass Seal Card (Desktop only) */}
+          <div className="hidden lg:flex lg:justify-end">
+            <div className="glass-panel relative flex h-[300px] w-full max-w-md flex-col items-center justify-center overflow-hidden rounded-2xl p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] sm:h-[360px] md:p-10 2xl:max-w-lg 2xl:h-[400px]">
               {/* Crossfading background image for each slide */}
               {slides.map((s, idx) => {
                 const isShown = idx === displayIndex;
@@ -250,7 +253,7 @@ export function RotatingHero() {
                 aria-hidden="true"
               />
 
-              <div className="relative z-10 my-6 mx-auto flex h-48 w-48 items-center justify-center rounded-full bg-black/25 backdrop-blur-sm">
+              <div className="relative z-10 mx-auto flex h-40 w-40 items-center justify-center rounded-full bg-black/25 backdrop-blur-sm sm:h-48 sm:w-48">
                 <div
                   className="absolute inset-0 rounded-full border-2 transition-colors duration-500"
                   style={{ borderColor: current.accentHex, boxShadow: `0 0 32px ${current.orbColor}` }}

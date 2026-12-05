@@ -1,6 +1,7 @@
 import { CircularSlider } from "@/components/CircularSlider";
 import { HomeSections } from "@/components/HomeSections";
 import { RotatingHero } from "@/components/RotatingHero";
+import { WorksGallery } from "@/components/WorksGallery";
 
 export default function Home() {
   return (
@@ -13,6 +14,9 @@ export default function Home() {
 
       {/* Customizable Ecosystem, Workflow & Formats */}
       <HomeSections />
+
+      {/* 3-Row Auto-Moving & Draggable Our Works Gallery */}
+      <WorksGallery />
     </div>
   );
 }

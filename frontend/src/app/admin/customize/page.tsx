@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 import {
+  type WorkGalleryItem,
   DEFAULT_HOME_CONFIG,
   type HomeSiteConfig,
   loadHomeConfig,
@@ -28,7 +29,7 @@ import {
 import { ProductEditorModal } from "./ProductEditorModal";
 import { ToastBanner } from "../AdminUi";
 
-type TabId = "hero" | "circular" | "ecosystem" | "workflow" | "products" | "shop";
+type TabId = "hero" | "circular" | "ecosystem" | "workflow" | "products" | "works" | "shop";
 
 export default function AdminCustomizePage() {
   const [config, setConfig] = useState<HomeSiteConfig>(DEFAULT_HOME_CONFIG);
@@ -305,7 +306,8 @@ export default function AdminCustomizePage() {
             ["ecosystem", "3. Ecosystem Cards"],
             ["workflow", "4. Workflow & Formats"],
             ["products", "5. Print Shop Products"],
-            ["shop", "6. Brand & Shop Info"],
+            ["works", "6. Our Works Gallery"],
+            ["shop", "7. Brand & Shop Info"],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
@@ -1152,7 +1154,159 @@ export default function AdminCustomizePage() {
         </div>
       )}
 
-      {/* TAB 6: BRAND LOGO & SHOP INFO */}
+      {/* TAB 6: OUR WORKS 3-ROW GALLERY */}
+      {activeTab === "works" && (
+        <div className="space-y-6">
+          <div className="grid gap-4 rounded-sm border border-line bg-paper p-5 sm:grid-cols-3">
+            <TextField
+              label="Section Eyebrow"
+              name="works-eyebrow"
+              value={config.worksEyebrow}
+              onChange={(e) =>
+                setConfig({ ...config, worksEyebrow: (e.target as HTMLInputElement).value })
+              }
+            />
+            <TextField
+              label="Section Heading"
+              name="works-heading"
+              value={config.worksHeading}
+              onChange={(e) =>
+                setConfig({ ...config, worksHeading: (e.target as HTMLInputElement).value })
+              }
+            />
+            <TextField
+              label="Section Subtitle"
+              name="works-subtitle"
+              value={config.worksSubtitle}
+              onChange={(e) =>
+                setConfig({ ...config, worksSubtitle: (e.target as HTMLInputElement).value })
+              }
+            />
+          </div>
+
+          {([
+            [1, "Row 1 — Moves Right →"],
+            [2, "Row 2 (Middle) — Moves Left ← (Opposite)"],
+            [3, "Row 3 — Moves Right →"],
+          ] as [1 | 2 | 3, string][]).map(([rowNum, rowTitle]) => {
+            const rowItems = (config.worksGallery ?? []).filter((w) => w.row === rowNum);
+            return (
+              <div key={rowNum} className="space-y-4 rounded-sm border border-line bg-paper p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+                  <div>
+                    <h3 className="font-display text-lg text-forest">{rowTitle}</h3>
+                    <p className="text-xs text-muted">
+                      {rowItems.length} photo(s) · Rounded cards, auto-moving continuously + draggable manually.
+                    </p>
+                  </div>
+                  <label className="cursor-pointer rounded-sm bg-forest px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-forest/90">
+                    + Upload Photos to Row {rowNum}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = e.target.files;
+                        if (!files || files.length === 0) return;
+                        const added: WorkGalleryItem[] = [];
+                        for (const f of Array.from(files)) {
+                          try {
+                            const { url } = await uploadMediaFile(f, "works");
+                            added.push({
+                              id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              img: url,
+                              title: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
+                              row: rowNum,
+                            });
+                          } catch {
+                            // skip failed
+                          }
+                        }
+                        if (added.length > 0) {
+                          setConfig((prev) => ({
+                            ...prev,
+                            worksGallery: [...(prev.worksGallery ?? []), ...added],
+                          }));
+                          setToast({
+                            msg: `Uploaded ${added.length} work photo(s) to Row ${rowNum}! Click "Save All Changes" to publish.`,
+                            type: "success",
+                          });
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {rowItems.length === 0 ? (
+                  <p className="text-xs text-muted">No photos in Row {rowNum} yet. Upload photos above.</p>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {rowItems.map((item) => (
+                      <div key={item.id} className="space-y-2 rounded-sm border border-line bg-ivory/60 p-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.img}
+                          alt={item.title || "Work photo"}
+                          className="aspect-[16/10] w-full rounded-xl border border-line object-cover"
+                        />
+                        <input
+                          value={item.title}
+                          placeholder="Work title / caption"
+                          onChange={(e) => {
+                            const next = (config.worksGallery ?? []).map((w) =>
+                              w.id === item.id ? { ...w, title: e.target.value } : w,
+                            );
+                            setConfig({ ...config, worksGallery: next });
+                          }}
+                          className="w-full rounded-sm border border-line bg-paper px-2.5 py-1 text-xs text-ink"
+                        />
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <select
+                            value={item.row}
+                            onChange={(e) => {
+                              const nextRow = Number(e.target.value) as 1 | 2 | 3;
+                              const next = (config.worksGallery ?? []).map((w) =>
+                                w.id === item.id ? { ...w, row: nextRow } : w,
+                              );
+                              setConfig({ ...config, worksGallery: next });
+                            }}
+                            aria-label="Move to row"
+                            className="rounded-sm border border-line bg-paper px-2 py-1 text-xs text-ink"
+                          >
+                            <option value={1}>Row 1 (→)</option>
+                            <option value={2}>Row 2 (←)</option>
+                            <option value={3}>Row 3 (→)</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void trashPreviousImage(item.img, `Our Works: ${item.title || "Photo"}`).then(
+                                (items) => {
+                                  if (items.length > 0) setTrashedImages(items);
+                                },
+                              );
+                              setConfig({
+                                ...config,
+                                worksGallery: (config.worksGallery ?? []).filter((w) => w.id !== item.id),
+                              });
+                            }}
+                            className="text-danger hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB 7: BRAND LOGO & SHOP INFO */}
       {activeTab === "shop" && (
         <div className="space-y-6 rounded-sm border border-line bg-paper p-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">

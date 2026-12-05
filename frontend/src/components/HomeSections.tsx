@@ -22,15 +22,13 @@ export function HomeSections() {
               {config.ecosystemHeading}
             </h2>
           </div>
-          <Link
-            href="/studio"
-            className="rounded-full border border-[#6d4aff] px-6 py-2.5 text-xs font-semibold uppercase tracking-widest text-white transition-all hover:bg-[#5b46f6] hover:shadow-[0_0_24px_rgba(91,70,246,0.45)]"
-          >
-            Launch Interactive Studio
-          </Link>
         </div>
 
-        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className={`mt-10 grid sm:grid-cols-2 md:grid-cols-3 ${
+            config.ecosystemCards.length >= 5 ? "gap-4 lg:grid-cols-5" : "gap-6 lg:grid-cols-4"
+          }`}
+        >
           {config.ecosystemCards.map((s, i) => (
             <Reveal
               key={s.id}
@@ -49,7 +47,7 @@ export function HomeSections() {
                   aria-hidden="true"
                 />
               </div>
-              <div className="flex flex-1 flex-col p-6">
+              <div className={`flex flex-1 flex-col ${config.ecosystemCards.length >= 5 ? "p-4 xl:p-5" : "p-6"}`}>
                 <p className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: s.dot }} />
                   {s.tag}

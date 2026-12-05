@@ -59,6 +59,13 @@ export interface FormatCardConfig {
   img: string;
 }
 
+export interface WorkGalleryItem {
+  id: string;
+  img: string;
+  title: string;
+  row: 1 | 2 | 3;
+}
+
 export interface ShopInfoConfig {
   logoUrl: string;
   brandName: string;
@@ -85,6 +92,10 @@ export interface HomeSiteConfig {
   formatsEyebrow: string;
   formatsHeading: string;
   formats: FormatCardConfig[];
+  worksEyebrow: string;
+  worksHeading: string;
+  worksSubtitle: string;
+  worksGallery: WorkGalleryItem[];
   shop: ShopInfoConfig;
 }
 
@@ -322,6 +333,23 @@ export const DEFAULT_HOME_CONFIG: HomeSiteConfig = {
     { id: "photocopy", label: "Photocopy & Printouts (B&W / Color)", img: "/temp/booklets.svg" },
     { id: "photo-framing", label: "Photo Framing | ඡායාරූප රාමු", img: "/temp/business-cards.svg" },
   ],
+  worksEyebrow: "OUR RECENT WORKS",
+  worksHeading: "Fresh From Our Print Floor",
+  worksSubtitle: "Real banners, sticker cutting, tuition books, light boards, and custom event prints crafted at PRINT X ADS.LK.",
+  worksGallery: [
+    { id: "w-1", img: "/images/print-craft.jpg", title: "Commercial & Offset Prints", row: 1 },
+    { id: "w-2", img: "/images/hero-main.jpg", title: "Banners & Shop Branding", row: 1 },
+    { id: "w-3", img: "/images/event-live.jpg", title: "Event Tickets & Passes", row: 1 },
+    { id: "w-4", img: "/images/invite-craft.jpg", title: "Luxury Invitations", row: 1 },
+    { id: "w-5", img: "/images/hero-main.jpg", title: "Tuition Class Materials", row: 2 },
+    { id: "w-6", img: "/images/invite-craft.jpg", title: "Wedding & Party Cards", row: 2 },
+    { id: "w-7", img: "/images/print-craft.jpg", title: "Stickers & Product Labels", row: 2 },
+    { id: "w-8", img: "/images/event-live.jpg", title: "Concert & Show Branding", row: 2 },
+    { id: "w-9", img: "/images/invite-craft.jpg", title: "Certificates & Awards", row: 3 },
+    { id: "w-10", img: "/images/print-craft.jpg", title: "Leaflets & Cover Pages", row: 3 },
+    { id: "w-11", img: "/images/event-live.jpg", title: "PVC ID & QR Cards", row: 3 },
+    { id: "w-12", img: "/images/hero-main.jpg", title: "Name & Light Boards", row: 3 },
+  ],
   shop: {
     logoUrl: "",
     brandName: "PRINT X ADS.LK",
@@ -351,6 +379,7 @@ export function loadHomeConfig(): HomeSiteConfig {
       ecosystemCards: parsed.ecosystemCards?.length ? parsed.ecosystemCards : DEFAULT_HOME_CONFIG.ecosystemCards,
       steps: parsed.steps?.length ? parsed.steps : DEFAULT_HOME_CONFIG.steps,
       formats: parsed.formats?.length ? parsed.formats : DEFAULT_HOME_CONFIG.formats,
+      worksGallery: parsed.worksGallery?.length ? parsed.worksGallery : DEFAULT_HOME_CONFIG.worksGallery,
       shop: { ...DEFAULT_HOME_CONFIG.shop, ...(parsed.shop ?? {}) },
     };
   } catch {
