@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type WorkGalleryItem, useHomeConfig } from "@/lib/home-config";
+import { UI_COPY, useLang } from "@/lib/i18n";
 
 function MarqueeRow({
   items,
@@ -174,9 +175,22 @@ function MarqueeRow({
 
 export function WorksGallery() {
   const config = useHomeConfig();
+  const [lang] = useLang();
+  const tr = UI_COPY[lang].sections;
   const [selected, setSelected] = useState<WorkGalleryItem | null>(null);
 
-  const allItems = config.worksGallery ?? [];
+  const worksEyebrow = (lang !== "en" && tr.worksEyebrow) || config.worksEyebrow;
+  const worksHeading = (lang !== "en" && tr.worksHeading) || config.worksHeading;
+  const worksSubtitle = (lang !== "en" && tr.worksSubtitle) || config.worksSubtitle;
+
+  const allItems = useMemo(
+    () =>
+      (config.worksGallery ?? []).map((w) => ({
+        ...w,
+        title: (lang !== "en" && tr.worksTitles[w.id]) || w.title,
+      })),
+    [config.worksGallery, lang, tr.worksTitles],
+  );
   const row1 = allItems.filter((w) => w.row === 1);
   const row2 = allItems.filter((w) => w.row === 2);
   const row3 = allItems.filter((w) => w.row === 3);
@@ -189,17 +203,17 @@ export function WorksGallery() {
         <div>
           <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.22em] text-[#a799ff]">
             <span className="h-2 w-2 rounded-full bg-[#5b46f6] shadow-[0_0_10px_#5b46f6]" />
-            {config.worksEyebrow}
+            {worksEyebrow}
           </p>
           <h2 id="works-h" className="mt-2 font-display text-3xl font-bold tracking-tight text-white md:text-4xl">
-            {config.worksHeading}
+            {worksHeading}
           </h2>
-          {config.worksSubtitle && (
-            <p className="mt-2 max-w-2xl text-sm text-white/70">{config.worksSubtitle}</p>
+          {worksSubtitle && (
+            <p className="mt-2 max-w-2xl text-sm text-white/70">{worksSubtitle}</p>
           )}
         </div>
         <span className="font-mono text-[11px] uppercase tracking-wider text-white/45">
-          Drag or swipe any row ↔
+          {tr.dragHint}
         </span>
       </div>
 
@@ -240,7 +254,7 @@ export function WorksGallery() {
                 onClick={() => setSelected(null)}
                 className="rounded-full border border-white/25 px-4 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
               >
-                Close ✕
+                {tr.close}
               </button>
             </div>
           </div>

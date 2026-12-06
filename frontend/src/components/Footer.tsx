@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useHomeConfig } from "@/lib/home-config";
+import { UI_COPY, useLang } from "@/lib/i18n";
 
 export function Footer() {
   const { shop } = useHomeConfig();
+  const [lang] = useLang();
+  const copy = UI_COPY[lang];
   const wa = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
 
   return (
@@ -27,22 +30,24 @@ export function Footer() {
               </>
             )}
           </p>
-          <p className="mt-3 max-w-sm text-sm text-white/65">{shop.tagline}</p>
+          <p className="mt-3 max-w-sm text-sm text-white/65">
+            {(lang !== "en" && copy.footer.tagline) || shop.tagline}
+          </p>
           <p className="mt-4 text-xs text-white/50">{shop.address}</p>
         </div>
         <nav aria-label="Services">
-          <p className="text-xs uppercase tracking-[0.2em] text-[#a799ff]">Platform</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-[#a799ff]">{copy.footer.platform}</p>
           <ul className="mt-3 space-y-2 text-sm">
-            <li><Link className="text-white/75 hover:text-white" href="/events">Event tickets</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/print">Print shop</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/studio">Design studio</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/invitations">Invitations</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/track">Track an order</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/admin">Admin dashboard</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/events">{copy.nav.events}</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/print">{copy.nav.print}</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/studio">{copy.footer.designStudio}</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/invitations">{copy.nav.invitations}</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/track">{copy.nav.track}</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/admin">{copy.footer.adminDashboard}</Link></li>
           </ul>
         </nav>
         <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-[#a799ff]">Contact</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-[#a799ff]">{copy.footer.contact}</p>
           <ul className="mt-3 space-y-2 text-sm">
             {shop.phone && <li className="text-white/75">{shop.phone}</li>}
             {shop.email && (
@@ -55,15 +60,15 @@ export function Footer() {
                 WhatsApp
               </a>
             </li>
-            <li><Link className="text-white/75 hover:text-white" href="/contact">Send a message</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/contact">{copy.footer.sendMessage}</Link></li>
             {shop.hours && <li className="pt-1 text-xs text-white/50">{shop.hours}</li>}
           </ul>
         </div>
       </div>
       <div className="border-t border-white/10">
         <div className="container-x flex flex-col gap-2 py-5 text-xs text-white/55 md:flex-row md:justify-between">
-          <p>© {new Date().getFullYear()} {shop.brandName}. All rights reserved.</p>
-          <p>Prices in LKR. Online prices are estimates until confirmed.</p>
+          <p>© {new Date().getFullYear()} {shop.brandName}. {copy.footer.rights}</p>
+          <p>{copy.footer.priceNote}</p>
         </div>
       </div>
     </footer>

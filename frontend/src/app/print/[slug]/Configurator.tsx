@@ -5,6 +5,7 @@ import type { CustomProduct } from "@/lib/products-store";
 import { createPrintOrder } from "@/lib/api";
 import { addToCart, saveLocalOrder } from "@/lib/cart";
 import { useHomeConfig } from "@/lib/home-config";
+import { UI_COPY, useLang } from "@/lib/i18n";
 import { estimate, nextDiscountTier } from "@/lib/pricing";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, guestSchema } from "@/lib/validation";
@@ -15,6 +16,8 @@ const ALLOWED = ["application/pdf", "image/png", "image/jpeg", "image/tiff", "im
 
 export function Configurator({ product }: { product: CustomProduct }) {
   const { shop } = useHomeConfig();
+  const [lang] = useLang();
+  const tr = UI_COPY[lang].printShop;
   const waNumber = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
   const colors = product.colors ?? [];
   const [sizeId, setSizeId] = useState(product.sizes[0]!.id);
@@ -197,7 +200,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
         {/* Size Variations */}
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
-            Size Variation
+            {tr.sizeVariation}
           </label>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {product.sizes.map((o) => {
@@ -231,7 +234,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
         {colors.length > 0 && (
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
-              Color Variation
+              {tr.colorVariation}
             </label>
             <div className="mt-2 flex flex-wrap gap-2">
               {colors.map((c) => {
@@ -474,7 +477,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
             onClick={handleAddToCart}
             className="w-full rounded-full bg-[#5b46f6] py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#4f3df5] disabled:opacity-50"
           >
-            + Add Configured Job to Cart ({est ? formatLkr(est.totalMinor) : "—"})
+            {tr.addToCart} ({est ? formatLkr(est.totalMinor) : "—"})
           </button>
 
           <a
@@ -483,7 +486,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
             rel="noopener noreferrer"
             className="flex w-full items-center justify-center gap-2 rounded-full bg-[#25D366] py-3 text-xs font-bold uppercase tracking-wider text-[#0b1f13] shadow-md transition hover:brightness-105"
           >
-            <span>Send Details &amp; Order on WhatsApp →</span>
+            <span>{tr.orderWhatsapp}</span>
           </a>
 
           {addedToast && (
@@ -578,7 +581,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
         </div>
         <div className="glass-panel rounded-2xl p-6" aria-live="polite">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#a799ff]">
-            Live Estimate
+            {tr.liveEstimate}
           </h2>
           {est ? (
             <dl className="mt-4 space-y-2.5 text-sm">

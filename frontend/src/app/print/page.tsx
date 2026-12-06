@@ -22,7 +22,7 @@ export default async function PrintPage() {
   const products = (await fetchProducts()) ?? fallbackProducts;
   return (
     <div className="bg-dark-canvas text-white min-h-screen">
-      <PageHeader eyebrow="Print shop" title="Print products">
+      <PageHeader eyebrow="Print shop" title="Print products" i18nSection="printShop">
         Choose a product to configure size, material and finish, add to cart, and see a live LKR estimate.
       </PageHeader>
       <PrintCatalog products={products} />

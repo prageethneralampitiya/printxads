@@ -4,12 +4,15 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { Product } from "@/data/products";
 import { useCustomProducts } from "@/lib/products-store";
+import { UI_COPY, useLang } from "@/lib/i18n";
 import { Placeholder } from "@/components/Placeholder";
 import { formatLkr } from "@/lib/format";
 import { minProductUnitMinor } from "@/lib/pricing";
 
 export function PrintCatalog({ products: initialProducts }: { products: Product[] }) {
   const products = useCustomProducts(initialProducts);
+  const [lang] = useLang();
+  const tr = UI_COPY[lang].printShop;
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
@@ -49,7 +52,7 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
                     : "border border-white/15 bg-white/5 text-white/70 hover:text-white"
                 }`}
               >
-                {c}
+                {c === "All" ? tr.allCategories : c}
               </button>
             );
           })}
@@ -59,8 +62,8 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search print products..."
-          aria-label="Search print products"
+          placeholder={tr.searchPlaceholder}
+          aria-label={tr.searchPlaceholder}
           className="w-full rounded-full border border-white/15 bg-black/30 px-4 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#5b46f6] focus:outline-none sm:w-64"
         />
       </div>
@@ -72,7 +75,10 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
         </div>
       ) : (
         <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((p) => (
+          {filtered.map((rawP) => {
+            const pTr = lang !== "en" ? tr.products[rawP.slug] : undefined;
+            const p = pTr ? { ...rawP, name: pTr.name, summary: pTr.summary } : rawP;
+            return (
             <li key={p.slug}>
               <Link
                 href={`/print/${p.slug}`}
@@ -98,27 +104,28 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
                   <p className="mt-1.5 flex-1 text-sm text-white/70">{p.summary}</p>
                   <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-sm">
                     <span className="font-semibold text-white">
-                      From {formatLkr(minProductUnitMinor(p) * p.minQty)}{" "}
-                      <span className="text-xs font-normal text-white/50">· min {p.minQty}</span>
+                      {tr.from} {formatLkr(minProductUnitMinor(p) * p.minQty)}{" "}
+                      <span className="text-xs font-normal text-white/50">· {tr.min} {p.minQty}</span>
                     </span>
                     <span className="text-xs font-semibold uppercase tracking-wider text-[#a799ff] group-hover:text-white">
-                      Configure →
+                      {tr.configure}
                     </span>
                   </div>
                 </div>
               </Link>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 
       <div className="glass-panel mt-12 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6 text-sm text-white/75">
-        <p>Need something unusual, custom die-cut, or a large bulk run? Request a staff quotation.</p>
+        <p>{tr.customQuotePrompt}</p>
         <Link
           className="rounded-full border border-[#6d4aff] px-5 py-2 text-xs font-semibold uppercase tracking-wider text-white transition hover:bg-[#5b46f6]"
           href="/contact"
         >
-          Request Custom Quote →
+          {tr.requestCustomQuote}
         </Link>
       </div>
     </div>

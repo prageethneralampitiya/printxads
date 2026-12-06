@@ -23,7 +23,7 @@ export default async function EventsPage() {
   const events = (await fetchEvents()) ?? fallbackEvents;
   return (
     <>
-      <PageHeader eyebrow="Event tickets" title="Upcoming events">Buy tickets as a guest — no account required. Tickets arrive by email and WhatsApp with a QR code.</PageHeader>
+      <PageHeader eyebrow="Event tickets" title="Upcoming events" i18nSection="events">Buy tickets as a guest — no account required. Tickets arrive by email and WhatsApp with a QR code.</PageHeader>
       <div className="container-x py-12">
         <ul className="divide-y divide-line border-y border-line">
           {events.map((e) => {

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHomeConfig } from "@/lib/home-config";
+import { UI_COPY, useLang } from "@/lib/i18n";
 
-const HEADER_OFFSET_PX = 64; // Matches sticky Header h-16 (64px)
+const HEADER_OFFSET_PX = 56; // Matches sticky Header h-14 (56px)
 
 export function CircularSlider() {
   const config = useHomeConfig();
@@ -121,7 +122,10 @@ export function CircularSlider() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [prevSlide, nextSlide]);
 
-  const current = slides[currentIndex] ?? slides[0]!;
+  const rawCurrent = slides[currentIndex] ?? slides[0]!;
+  const [lang] = useLang();
+  const cTr = lang === "en" ? undefined : UI_COPY[lang].circular.slides[rawCurrent.id];
+  const current = cTr ? { ...rawCurrent, title: cTr.title, subtitle: cTr.subtitle } : rawCurrent;
 
   return (
     <section

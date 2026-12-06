@@ -3,11 +3,15 @@
 import Link from "next/link";
 import type { Product } from "@/data/products";
 import { useCustomProducts } from "@/lib/products-store";
+import { UI_COPY, useLang } from "@/lib/i18n";
 import { Configurator } from "./Configurator";
 
 export function ProductClient({ slug, serverProduct }: { slug: string; serverProduct: Product | null }) {
   const products = useCustomProducts();
-  const product = products.find((p) => p.slug === slug) ?? serverProduct;
+  const [lang] = useLang();
+  const rawProduct = products.find((p) => p.slug === slug) ?? serverProduct;
+  const pTr = rawProduct && lang !== "en" ? UI_COPY[lang].printShop.products[rawProduct.slug] : undefined;
+  const product = rawProduct && pTr ? { ...rawProduct, name: pTr.name, summary: pTr.summary } : rawProduct;
 
   if (!product) {
     return (

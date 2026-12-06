@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Track an order" };
 export default function TrackPage() {
   return (
     <>
-      <PageHeader eyebrow="Order status" title="Track an order">Enter your order reference and the email used when ordering.</PageHeader>
+      <PageHeader eyebrow="Order status" title="Track an order" i18nSection="track">Enter your order reference and the email used when ordering.</PageHeader>
       <div className="container-x grid gap-10 py-12 md:grid-cols-2">
         <TrackForm />
         <ol className="self-start border border-line bg-paper p-6 text-sm" aria-label="Production stages">

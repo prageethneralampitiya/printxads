@@ -4,9 +4,20 @@ import Link from "next/link";
 import { Placeholder } from "@/components/Placeholder";
 import { Reveal } from "@/components/Reveal";
 import { useHomeConfig } from "@/lib/home-config";
+import { UI_COPY, useLang } from "@/lib/i18n";
 
 export function HomeSections() {
   const config = useHomeConfig();
+  const [lang] = useLang();
+  const tr = UI_COPY[lang].sections;
+
+  const ecosystemEyebrow = (lang !== "en" && tr.ecosystemEyebrow) || config.ecosystemEyebrow;
+  const ecosystemHeading = (lang !== "en" && tr.ecosystemHeading) || config.ecosystemHeading;
+  const howEyebrow = (lang !== "en" && tr.howEyebrow) || config.howEyebrow;
+  const howHeading = (lang !== "en" && tr.howHeading) || config.howHeading;
+  const howSubtitle = (lang !== "en" && tr.howSubtitle) || config.howSubtitle;
+  const formatsEyebrow = (lang !== "en" && tr.formatsEyebrow) || config.formatsEyebrow;
+  const formatsHeading = (lang !== "en" && tr.formatsHeading) || config.formatsHeading;
 
   return (
     <>
@@ -16,24 +27,47 @@ export function HomeSections() {
           <div>
             <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.22em] text-[#a799ff]">
               <span className="h-2 w-2 rounded-full bg-[#5b46f6] shadow-[0_0_10px_#5b46f6]" />
-              {config.ecosystemEyebrow}
+              {ecosystemEyebrow}
             </p>
             <h2 id="services-h" className="mt-2 font-display text-3xl font-bold tracking-tight text-white md:text-4xl">
-              {config.ecosystemHeading}
+              {ecosystemHeading}
             </h2>
           </div>
         </div>
 
+        <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-white/45 sm:hidden">
+          {tr.swipeHint}
+        </p>
+
         <div
-          className={`mt-10 grid sm:grid-cols-2 md:grid-cols-3 ${
-            config.ecosystemCards.length >= 5 ? "gap-4 lg:grid-cols-5" : "gap-6 lg:grid-cols-4"
+          className={`mt-4 flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2 -mx-5 px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:mt-10 sm:grid sm:overflow-visible sm:px-0 sm:pb-0 sm:grid-cols-2 md:grid-cols-3 ${
+            config.ecosystemCards.length >= 5 ? "lg:grid-cols-5" : "sm:gap-6 lg:grid-cols-4"
           }`}
         >
-          {config.ecosystemCards.map((s, i) => (
+          {config.ecosystemCards.map((rawCard, i) => {
+            const cTr =
+              lang !== "en"
+                ? tr.ecosystemCards[rawCard.id] ??
+                  (rawCard.title.toLowerCase().includes("creative printing") ||
+                  rawCard.title.toLowerCase().includes("personal gifts")
+                    ? tr.ecosystemCards["eco-1796407952083"]
+                    : undefined)
+                : undefined;
+            const s = cTr
+              ? {
+                  ...rawCard,
+                  tag: cTr.tag,
+                  title: cTr.title,
+                  subtitle: cTr.subtitle,
+                  text: cTr.text,
+                  cta: rawCard.cta ? cTr.cta : "",
+                }
+              : rawCard;
+            return (
             <Reveal
               key={s.id}
               delay={i * 70}
-              className="glass-panel glow-card group flex flex-col overflow-hidden rounded-2xl"
+              className="glass-panel glow-card group flex w-[80vw] max-w-[300px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl sm:w-auto sm:max-w-none"
             >
               <div className="relative overflow-hidden">
                 <Placeholder
@@ -66,7 +100,8 @@ export function HomeSections() {
                 )}
               </div>
             </Reveal>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -80,15 +115,18 @@ export function HomeSections() {
         <div className="container-x relative z-10 grid gap-10 py-20 md:grid-cols-[1fr_2fr] md:py-28">
           <div className="md:sticky md:top-28 md:self-start">
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.22em] text-[#a799ff]">
-              {config.howEyebrow}
+              {howEyebrow}
             </p>
             <h2 id="how-h" className="mt-2 font-display text-3xl font-bold tracking-tight text-white md:text-4xl">
-              {config.howHeading}
+              {howHeading}
             </h2>
-            <p className="mt-3 text-white/70">{config.howSubtitle}</p>
+            <p className="mt-3 text-white/70">{howSubtitle}</p>
           </div>
           <ol className="space-y-4">
-            {config.steps.map((s, i) => (
+            {config.steps.map((rawStep, i) => {
+              const sTr = lang !== "en" ? tr.steps[rawStep.n] : undefined;
+              const s = sTr ? { ...rawStep, t: sTr.t, d: sTr.d } : rawStep;
+              return (
               <Reveal
                 as="li"
                 key={s.n}
@@ -103,7 +141,8 @@ export function HomeSections() {
                   <p className="mt-1 text-sm text-white/70">{s.d}</p>
                 </div>
               </Reveal>
-            ))}
+              );
+            })}
           </ol>
         </div>
       </section>
@@ -113,35 +152,38 @@ export function HomeSections() {
         <div className="container-x flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.22em] text-[#2dd4bf]">
-              {config.formatsEyebrow}
+              {formatsEyebrow}
             </p>
             <h2 id="work-h" className="mt-2 font-display text-3xl font-bold tracking-tight text-white md:text-4xl">
-              {config.formatsHeading}
+              {formatsHeading}
             </h2>
           </div>
           <Link href="/print" className="text-xs font-semibold uppercase tracking-widest text-[#a799ff] hover:text-white">
-            Explore all products →
+            {tr.exploreAllProducts}
           </Link>
         </div>
 
         <div className="marquee-viewport marquee-mask mt-10 w-full overflow-hidden py-3">
           <div className="marquee-track gap-5 pr-5">
-            {[...config.formats, ...config.formats, ...config.formats, ...config.formats].map((f, i) => (
+            {[...config.formats, ...config.formats, ...config.formats, ...config.formats].map((rawFmt, i) => {
+              const fLabel = (lang !== "en" && tr.formats[rawFmt.id]) || rawFmt.label;
+              return (
               <Link
-                key={`${f.id}-${i}`}
+                key={`${rawFmt.id}-${i}`}
                 href="/print"
                 aria-hidden={i >= config.formats.length}
                 tabIndex={i >= config.formats.length ? -1 : undefined}
                 className="glass-panel glow-card group w-56 shrink-0 overflow-hidden rounded-2xl p-3 sm:w-64"
               >
                 <Placeholder
-                  src={f.img}
-                  label={f.label}
+                  src={rawFmt.img}
+                  label={fLabel}
                   className="aspect-square rounded-xl border-white/10 bg-[#1a1a22] transition-transform duration-300 group-hover:scale-[1.03]"
                 />
-                <p className="mt-3 px-1 text-sm font-semibold text-white">{f.label}</p>
+                <p className="mt-3 px-1 text-sm font-semibold text-white">{fLabel}</p>
               </Link>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>

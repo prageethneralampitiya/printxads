@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 export default function InvitationsPage() {
   return (
     <div className="bg-dark-canvas min-h-screen text-white">
-      <PageHeader eyebrow="Digital E-Invitations" title="Design your wedding or party e-invitation">
+      <PageHeader eyebrow="Digital E-Invitations" title="Design your wedding or party e-invitation" i18nSection="invitations">
         Pick a Sri Lankan wedding or party template, customize names, times, photos, and RSVP live for free, and share personal links via WhatsApp.
       </PageHeader>
       <InvitationsClient />

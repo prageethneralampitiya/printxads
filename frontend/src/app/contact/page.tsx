@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <>
-      <PageHeader eyebrow="Contact" title="Talk to Print X">Quotes, bulk jobs, invitations or event questions.</PageHeader>
+      <PageHeader eyebrow="Contact" title="Talk to Print X" i18nSection="contact">Quotes, bulk jobs, invitations or event questions.</PageHeader>
       <div className="container-x grid gap-10 py-12 md:grid-cols-[1.2fr_1fr]">
         <ContactForm />
         <ContactShopInfo />
