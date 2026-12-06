@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isR2Configured, purgeExpiredTrash, uploadToR2 } from "@/lib/r2";
 
-const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_BYTES = 25 * 1024 * 1024; // 25 MB (supports video/audio/images)
 
 export async function POST(req: Request) {
   if (!isR2Configured()) {

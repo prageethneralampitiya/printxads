@@ -365,6 +365,7 @@ export function LuxuryEnvelopeVideoInvitation({
           <video
             ref={videoRef}
             src={videoSrc}
+            poster={mergedConfig.heroPosterUrl || theme.openingBackdropImg || theme.heroBackdropImg}
             muted
             playsInline
             preload="auto"

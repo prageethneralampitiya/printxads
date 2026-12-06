@@ -1,15 +1,43 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import { Placeholder } from "@/components/Placeholder";
 import { Reveal } from "@/components/Reveal";
 import { useHomeConfig } from "@/lib/home-config";
 import { UI_COPY, useLang } from "@/lib/i18n";
+import { useCustomProducts } from "@/lib/products-store";
 
 export function HomeSections() {
   const config = useHomeConfig();
+  const products = useCustomProducts();
   const [lang] = useLang();
   const tr = UI_COPY[lang].sections;
+  const prodTr = UI_COPY[lang].printShop.products;
+
+  // Combine live Print Shop products + any custom format cards so newly added products always appear
+  const formatStripItems = useMemo(() => {
+    const productItems = products.map((p) => {
+      const tName = (lang !== "en" && prodTr[p.slug]?.name) || p.name;
+      return {
+        id: `prod-${p.slug}`,
+        href: `/print/${p.slug}`,
+        label: tName,
+        img: p.customImage || p.images?.[0] || `/temp/${p.slug}.svg`,
+      };
+    });
+    const productSlugs = new Set(products.map((p) => p.slug.toLowerCase()));
+    const extraFormats = config.formats
+      .filter((f) => !productSlugs.has(f.id.toLowerCase()))
+      .map((f) => ({
+        id: `fmt-${f.id}`,
+        href: "/print",
+        label: (lang !== "en" && tr.formats[f.id]) || f.label,
+        img: f.img,
+      }));
+    const combined = [...productItems, ...extraFormats];
+    return combined.length > 0 ? combined : productItems;
+  }, [products, config.formats, lang, prodTr, tr.formats]);
 
   const ecosystemEyebrow = (lang !== "en" && tr.ecosystemEyebrow) || config.ecosystemEyebrow;
   const ecosystemHeading = (lang !== "en" && tr.ecosystemHeading) || config.ecosystemHeading;
@@ -165,25 +193,22 @@ export function HomeSections() {
 
         <div className="marquee-viewport marquee-mask mt-10 w-full overflow-hidden py-3">
           <div className="marquee-track gap-5 pr-5">
-            {[...config.formats, ...config.formats, ...config.formats, ...config.formats].map((rawFmt, i) => {
-              const fLabel = (lang !== "en" && tr.formats[rawFmt.id]) || rawFmt.label;
-              return (
+            {[...formatStripItems, ...formatStripItems, ...formatStripItems, ...formatStripItems].map((item, i) => (
               <Link
-                key={`${rawFmt.id}-${i}`}
-                href="/print"
-                aria-hidden={i >= config.formats.length}
-                tabIndex={i >= config.formats.length ? -1 : undefined}
+                key={`${item.id}-${i}`}
+                href={item.href}
+                aria-hidden={i >= formatStripItems.length}
+                tabIndex={i >= formatStripItems.length ? -1 : undefined}
                 className="glass-panel glow-card group w-56 shrink-0 overflow-hidden rounded-2xl p-3 sm:w-64"
               >
                 <Placeholder
-                  src={rawFmt.img}
-                  label={fLabel}
+                  src={item.img}
+                  label={item.label}
                   className="aspect-square rounded-xl border-white/10 bg-[#1a1a22] transition-transform duration-300 group-hover:scale-[1.03]"
                 />
-                <p className="mt-3 px-1 text-sm font-semibold text-white">{fLabel}</p>
+                <p className="mt-3 px-1 text-sm font-semibold text-white">{item.label}</p>
               </Link>
-              );
-            })}
+            ))}
           </div>
         </div>
       </section>

@@ -15,6 +15,7 @@ import {
   useInvitePlatform,
 } from "@/lib/invite-platform-store";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
+import { uploadMediaFile } from "@/lib/storage-client";
 
 type NavView = "overview" | "edit" | "guests" | "rsvp" | "tasks" | "budget";
 
@@ -94,18 +95,17 @@ export default function InvitationStudioPlatformPage() {
     setState({ ...state, sections: copy });
   }
 
-  function handleGalleryUpload(file: File | undefined) {
+  async function handleGalleryUpload(file: File | undefined) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setState({
-          ...state,
-          galleryImages: [...state.galleryImages, reader.result],
-        });
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const { url } = await uploadMediaFile(file, "invitations");
+      setState({
+        ...state,
+        galleryImages: [...state.galleryImages, url],
+      });
+    } catch {
+      // ignore failed upload
+    }
   }
 
   function handleAddGuest(e: React.FormEvent) {

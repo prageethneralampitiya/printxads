@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -25,6 +25,7 @@ import {
   type VideoCinemaConfig,
 } from "@/lib/invite-platform-store";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
+import { preloadFeaturedInvitationMedia, preloadInvitationTheme } from "@/lib/media-preload";
 
 const CATEGORIES: ("All" | InvitationCategory)[] = [
   "All",
@@ -47,6 +48,10 @@ const THEME_PRESETS = [
 export function InvitationsClient() {
   const router = useRouter();
   const { user } = useUserAuth();
+
+  useEffect(() => {
+    preloadFeaturedInvitationMedia();
+  }, []);
   const { shop } = useHomeConfig();
   const waNumber = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
 
@@ -288,6 +293,12 @@ export function InvitationsClient() {
             return (
               <div
                 key={tpl.id}
+                onMouseEnter={() => {
+                  if (tpl.cinemaThemeId) preloadInvitationTheme(tpl.cinemaThemeId);
+                }}
+                onFocus={() => {
+                  if (tpl.cinemaThemeId) preloadInvitationTheme(tpl.cinemaThemeId);
+                }}
                 className={`glass-panel glow-card flex flex-col overflow-hidden rounded-2xl transition ${
                   isSelected ? "ring-2 ring-[#5b46f6]" : ""
                 }`}

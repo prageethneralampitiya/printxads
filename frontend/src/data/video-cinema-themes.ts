@@ -69,6 +69,15 @@ export interface VideoCinemaTheme {
   overlayLayout?: "center-veil" | "highlight-center";
 }
 
+const R2_BASE = (
+  process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
+  "https://pub-66b3912019f14b3483cfe62627a21028.r2.dev"
+).replace(/\/+$/, "");
+
+function r2Media(path: string): string {
+  return `${R2_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> = {
   "luxury-envelope-video": {
     id: "luxury-envelope-video",
@@ -85,8 +94,8 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     textMuted: "rgba(47, 33, 20, 0.72)",
     isLight: true,
     petalColor: "rgba(212, 179, 112, 0.65)",
-    videoSrc: "/invitations-media/golden-doorway-arrival/video.mp4",
-    audioSrc: "/invitations-media/golden-doorway-arrival/audio.mp3",
+    videoSrc: r2Media("/invitations-media/golden-doorway-arrival/video.mp4"),
+    audioSrc: r2Media("/invitations-media/golden-doorway-arrival/audio.mp3"),
     stopAtSec: 5.75,
     playbackRate: 0.42,
     overlayLayout: "center-veil",
@@ -106,8 +115,8 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     textMuted: "rgba(50, 32, 20, 0.74)",
     isLight: true,
     petalColor: "rgba(235, 168, 184, 0.72)",
-    videoSrc: "/invitations-media/royal-kandyan-kiss/video.mp4",
-    audioSrc: "/invitations-media/royal-kandyan-kiss/audio.mp3",
+    videoSrc: r2Media("/invitations-media/royal-kandyan-kiss/video.mp4"),
+    audioSrc: r2Media("/invitations-media/royal-kandyan-kiss/audio.mp3"),
     stopAtSec: 3.85,
     playbackRate: 0.58,
     overlayLayout: "highlight-center",
@@ -127,8 +136,8 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     textMuted: "rgba(255, 250, 245, 0.85)",
     isLight: false,
     petalColor: "rgba(243, 215, 155, 0.72)",
-    videoSrc: "/invitations-media/perfect-kiss/video.mp4",
-    audioSrc: "/invitations-media/perfect-kiss/audio.mp3",
+    videoSrc: r2Media("/invitations-media/perfect-kiss/video.mp4"),
+    audioSrc: r2Media("/invitations-media/perfect-kiss/audio.mp3"),
     stopAtSec: 3.85,
     playbackRate: 0.58,
     overlayLayout: "highlight-center",
@@ -148,9 +157,9 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     textMuted: "rgba(90, 77, 65, 0.78)",
     isLight: true,
     petalColor: "rgba(255, 252, 245, 0.85)",
-    openingBackdropImg: "/images/invitations/church-empty.jpg",
-    heroBackdropImg: "/images/invitations/church-couple-car.jpg",
-    storyCoupleImg: "/images/invitations/story-couple.jpg",
+    openingBackdropImg: r2Media("/images/invitations/church-empty.jpg"),
+    heroBackdropImg: r2Media("/images/invitations/church-couple-car.jpg"),
+    storyCoupleImg: r2Media("/images/invitations/story-couple.jpg"),
   },
   "royal-arrival": {
     id: "royal-arrival",
@@ -168,7 +177,7 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     isLight: false,
     petalColor: "rgba(247, 245, 239, 0.72)",
     hasScrollStory: true,
-    openingBackdropImg: "/images/invitations/arrival-1-car.jpg",
+    openingBackdropImg: r2Media("/images/invitations/arrival-1-car.jpg"),
   },
   "ariya-pearl": {
     id: "ariya-pearl",

@@ -29,28 +29,28 @@ describe("Video Cinema invitation templates & config", () => {
       "emerald-nikah",
       "midnight-film",
     ]);
-    expect(VIDEO_CINEMA_THEMES["luxury-envelope-video"].videoSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["luxury-envelope-video"].videoSrc).toContain(
       "/invitations-media/golden-doorway-arrival/video.mp4",
     );
-    expect(VIDEO_CINEMA_THEMES["luxury-envelope-video"].audioSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["luxury-envelope-video"].audioSrc).toContain(
       "/invitations-media/golden-doorway-arrival/audio.mp3",
     );
-    expect(VIDEO_CINEMA_THEMES["royal-kandyan-kiss"].videoSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["royal-kandyan-kiss"].videoSrc).toContain(
       "/invitations-media/royal-kandyan-kiss/video.mp4",
     );
-    expect(VIDEO_CINEMA_THEMES["royal-kandyan-kiss"].audioSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["royal-kandyan-kiss"].audioSrc).toContain(
       "/invitations-media/royal-kandyan-kiss/audio.mp3",
     );
     expect(VIDEO_CINEMA_THEMES["royal-kandyan-kiss"].overlayLayout).toBe("highlight-center");
-    expect(VIDEO_CINEMA_THEMES["perfect-kiss"].videoSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["perfect-kiss"].videoSrc).toContain(
       "/invitations-media/perfect-kiss/video.mp4",
     );
-    expect(VIDEO_CINEMA_THEMES["perfect-kiss"].audioSrc).toBe(
+    expect(VIDEO_CINEMA_THEMES["perfect-kiss"].audioSrc).toContain(
       "/invitations-media/perfect-kiss/audio.mp3",
     );
     expect(VIDEO_CINEMA_THEMES["perfect-kiss"].overlayLayout).toBe("highlight-center");
     expect(VIDEO_CINEMA_THEMES["royal-arrival"].hasScrollStory).toBe(true);
-    expect(VIDEO_CINEMA_THEMES["church-arrival"].storyCoupleImg).toBe("/images/invitations/story-couple.jpg");
+    expect(VIDEO_CINEMA_THEMES["church-arrival"].storyCoupleImg).toContain("/images/invitations/story-couple.jpg");
     for (const theme of Object.values(VIDEO_CINEMA_THEMES)) {
       expect(theme.pageBg).toMatch(/^#/);
       expect(theme.accent).toMatch(/^#/);

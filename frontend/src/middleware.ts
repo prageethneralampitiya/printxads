@@ -11,16 +11,20 @@ export function middleware(request: NextRequest) {
   } catch {
     apiOrigin = "";
   }
-  const connectSources = ["'self'", apiOrigin, dev ? "http://localhost:4000 http://127.0.0.1:4000" : ""].filter(Boolean).join(" ");
-
-  let r2Origin = "";
+  const r2OriginList = ["https://*.r2.dev"];
   try {
-    if (process.env.R2_PUBLIC_URL) r2Origin = new URL(process.env.R2_PUBLIC_URL).origin;
+    if (process.env.R2_PUBLIC_URL) r2OriginList.push(new URL(process.env.R2_PUBLIC_URL).origin);
+    if (process.env.NEXT_PUBLIC_R2_PUBLIC_URL) {
+      r2OriginList.push(new URL(process.env.NEXT_PUBLIC_R2_PUBLIC_URL).origin);
+    }
   } catch {
-    r2Origin = "";
+    // ignore invalid URL
   }
-  const imgSources = ["'self'", "data:", "blob:", "https://*.r2.dev", r2Origin].filter(Boolean).join(" ");
-  const mediaSources = ["'self'", "data:", "blob:", "https://*.r2.dev", r2Origin].filter(Boolean).join(" ");
+  const uniqueR2 = Array.from(new Set(r2OriginList));
+  const connectSources = ["'self'", apiOrigin, ...uniqueR2, dev ? "http://localhost:4000 http://127.0.0.1:4000" : ""].filter(Boolean).join(" ");
+
+  const imgSources = ["'self'", "data:", "blob:", ...uniqueR2].filter(Boolean).join(" ");
+  const mediaSources = ["'self'", "data:", "blob:", ...uniqueR2].filter(Boolean).join(" ");
 
   const csp = [
     "default-src 'self'",

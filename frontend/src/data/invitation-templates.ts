@@ -147,7 +147,7 @@ export const INVITATION_TEMPLATES: InvitationTemplate[] = [
     entryLabel: "Scroll Cinema Film",
     layoutStyle: "video-cinema",
     cinemaThemeId: "royal-arrival",
-    previewImage: "/images/invitations/arrival-2-couple.jpg",
+    previewImage: `${(process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "https://pub-66b3912019f14b3483cfe62627a21028.r2.dev").replace(/\/+$/, "")}/images/invitations/arrival-2-couple.jpg`,
   },
   {
     id: "ariya-pearl-cinema",
@@ -314,7 +314,7 @@ export const INVITATION_TEMPLATES: InvitationTemplate[] = [
     entryLabel: "Church Arrival Film",
     layoutStyle: "video-cinema",
     cinemaThemeId: "church-arrival",
-    previewImage: "/images/invitations/church-couple-car.jpg",
+    previewImage: `${(process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "https://pub-66b3912019f14b3483cfe62627a21028.r2.dev").replace(/\/+$/, "")}/images/invitations/church-couple-car.jpg`,
   },
   {
     id: "ivory-heart-homecoming",

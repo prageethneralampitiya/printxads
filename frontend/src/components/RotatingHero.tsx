@@ -128,7 +128,7 @@ export function RotatingHero() {
     >
       {/* Curved circular accent overlay matching the Circular Slider */}
       <div
-        className="pointer-events-none absolute -top-[20%] -right-[10%] h-[140%] w-[58%] rounded-full transition-all duration-700"
+        className="pointer-events-none absolute -top-[20%] -right-[10%] h-[140%] w-[58%] rounded-full blur-[90px] transition-all duration-700"
         style={{ background: current.orbColor }}
         aria-hidden="true"
       />
@@ -281,12 +281,12 @@ export function RotatingHero() {
               .map(([label, val], idx) => (
                 <div
                   key={label + idx}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/25 px-4 py-3 backdrop-blur-sm"
+                  className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-black/25 px-4 py-2.5 text-center backdrop-blur-sm"
                 >
                   <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F5F3FF]/60">
                     {label}
                   </span>
-                  <span className="text-[13px] font-bold text-[#F5F3FF] text-right">
+                  <span className="text-[13px] font-bold text-[#F5F3FF]">
                     {val}
                   </span>
                 </div>
