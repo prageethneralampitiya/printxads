@@ -9,6 +9,7 @@ import {
   type NilameInviteData,
 } from "@/components/NilameInvitation";
 import { LuxuryMobileInvitation } from "@/components/LuxuryMobileInvitation";
+import { VideoCinemaInvitation } from "@/components/VideoCinemaInvitation";
 import {
   INVITATION_TEMPLATES,
   type InvitationCategory,
@@ -17,7 +18,12 @@ import {
 import { SRI_LANKA_HOTELS } from "@/data/sri-lanka-hotels";
 import { formatLkr } from "@/lib/format";
 import { useHomeConfig } from "@/lib/home-config";
-import { loadPlatformState, savePlatformState } from "@/lib/invite-platform-store";
+import {
+  DEFAULT_VIDEO_CINEMA_CONFIG,
+  loadPlatformState,
+  savePlatformState,
+  type VideoCinemaConfig,
+} from "@/lib/invite-platform-store";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
 
 const CATEGORIES: ("All" | InvitationCategory)[] = [
@@ -49,6 +55,7 @@ export function InvitationsClient() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<InvitationTemplate>(INVITATION_TEMPLATES[0]!);
   const [inviteData, setInviteData] = useState<NilameInviteData>(DEFAULT_NILAME_DATA);
+  const [cinemaConfig, setCinemaConfig] = useState<VideoCinemaConfig>(DEFAULT_VIDEO_CINEMA_CONFIG);
 
   // Live Preview & Onboarding Setup Modals
   const [previewTpl, setPreviewTpl] = useState<InvitationTemplate | null>(null);
@@ -114,6 +121,10 @@ export function InvitationsClient() {
       templateId: setupTpl.luxuryThemeId ?? setupTpl.id,
       layoutStyle: setupTpl.layoutStyle ?? "classic",
       entryType: setupTpl.entryType,
+      videoCinema: {
+        ...current.videoCinema,
+        themeId: setupTpl.cinemaThemeId ?? current.videoCinema.themeId,
+      },
       data: {
         ...current.data,
         brideName: setupBride.trim(),
@@ -292,23 +303,33 @@ export function InvitationsClient() {
                     {tpl.entryLabel}
                   </span>
                   <div
-                    className="flex h-40 w-36 flex-col items-center justify-center rounded-lg border p-3 text-center shadow-2xl transition-transform duration-300 hover:scale-105"
+                    className="relative flex h-40 w-36 flex-col items-center justify-center overflow-hidden rounded-lg border p-3 text-center shadow-2xl transition-transform duration-300 hover:scale-105"
                     style={{
                       backgroundColor: tpl.cardBg,
                       borderColor: tpl.accentHex,
-                      color: tpl.textHex,
+                      color: tpl.previewImage ? "#ffffff" : tpl.textHex,
                     }}
                   >
+                    {tpl.previewImage && (
+                      <>
+                        <img
+                          src={tpl.previewImage}
+                          alt={tpl.name}
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/25" />
+                      </>
+                    )}
                     <div
-                      className="flex h-10 w-10 items-center justify-center rounded-full border font-display text-xs font-bold"
-                      style={{ borderColor: tpl.accentHex, color: tpl.accentHex }}
+                      className="relative z-10 flex h-10 w-10 items-center justify-center rounded-full border font-display text-xs font-bold backdrop-blur-sm"
+                      style={{ borderColor: tpl.accentHex, color: tpl.previewImage ? "#ffffff" : tpl.accentHex }}
                     >
                       {tpl.sealSymbol}
                     </div>
-                    <p className="mt-2 font-display text-sm font-bold leading-tight">{tpl.defaultNames}</p>
-                    <p className="mt-1 text-[9px] opacity-75">{tpl.defaultDate}</p>
+                    <p className="relative z-10 mt-2 font-display text-sm font-bold leading-tight">{tpl.defaultNames}</p>
+                    <p className="relative z-10 mt-1 text-[9px] opacity-85">{tpl.defaultDate}</p>
                     <span
-                      className="mt-3 rounded-full px-2.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white"
+                      className="relative z-10 mt-3 rounded-full px-2.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white"
                       style={{ backgroundColor: tpl.accentHex }}
                     >
                       {tpl.entryLabel}
@@ -570,6 +591,80 @@ export function InvitationsClient() {
               </div>
             </div>
 
+            {/* Video Cinema Details (built-in animation & video — customer only edits details) */}
+            {selected.layoutStyle === "video-cinema" && (
+              <div className="space-y-4 rounded-2xl border border-[#dfb163]/35 bg-[#dfb163]/5 p-4">
+                <div className="flex items-center justify-between">
+                  <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#dfb163]">
+                    🎬 Built-in Animated Video Template Details
+                  </p>
+                  <span className="text-[10px] text-white/60">Video &amp; music built in</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                      Guest Greeting
+                    </label>
+                    <input
+                      value={cinemaConfig.guestGreeting}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, guestGreeting: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                      Wax Seal Prompt
+                    </label>
+                    <input
+                      value={cinemaConfig.sealPrompt}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, sealPrompt: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                      Ceremony Time
+                    </label>
+                    <input
+                      value={cinemaConfig.ceremonyTime}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, ceremonyTime: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                      Reception Time
+                    </label>
+                    <input
+                      value={cinemaConfig.receptionTime}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, receptionTime: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-5 pt-1 text-xs text-white/80">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={cinemaConfig.enableScratchDate}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, enableScratchDate: e.target.checked })}
+                    />
+                    Scratch-to-Reveal Date
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={cinemaConfig.enablePetals}
+                      onChange={(e) => setCinemaConfig({ ...cinemaConfig, enablePetals: e.target.checked })}
+                    />
+                    Floating Ambient Petals
+                  </label>
+                </div>
+              </div>
+            )}
+
             {/* Publish & Order CTA */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#5b46f6]/35 bg-[#5b46f6]/10 p-5">
               <div>
@@ -593,7 +688,15 @@ export function InvitationsClient() {
               Interactive Preview · {selected.entryLabel}
             </p>
             <div className="w-full max-w-[340px]">
-              {selected.layoutStyle === "luxury-mobile" ? (
+              {selected.layoutStyle === "video-cinema" ? (
+                <VideoCinemaInvitation
+                  key={`designer-cinema-${selected.id}`}
+                  data={inviteData}
+                  config={cinemaConfig}
+                  themeId={selected.cinemaThemeId ?? cinemaConfig.themeId}
+                  compact
+                />
+              ) : selected.layoutStyle === "luxury-mobile" ? (
                 <LuxuryMobileInvitation
                   data={inviteData}
                   themeId={selected.luxuryThemeId ?? "royal-navy"}
@@ -633,7 +736,23 @@ export function InvitationsClient() {
               </button>
             </div>
             <div className="w-full max-w-[330px]">
-              {previewTpl.layoutStyle === "luxury-mobile" ? (
+              {previewTpl.layoutStyle === "video-cinema" ? (
+                <VideoCinemaInvitation
+                  key={`modal-cinema-${previewTpl.id}`}
+                  data={{
+                    ...DEFAULT_NILAME_DATA,
+                    brideName: previewTpl.defaultNames.split("&")[0]?.trim() || previewTpl.defaultNames,
+                    groomName: previewTpl.defaultNames.split("&")[1]?.trim() || "Celebration",
+                    dateLabel: previewTpl.defaultDate,
+                    timeText: previewTpl.defaultTime,
+                    hotelTitle: previewTpl.defaultVenue.toUpperCase(),
+                    venueText: previewTpl.defaultStory,
+                  }}
+                  themeId={previewTpl.cinemaThemeId ?? "ariya-pearl"}
+                  compact
+                  autoPlayMusic
+                />
+              ) : previewTpl.layoutStyle === "luxury-mobile" ? (
                 <LuxuryMobileInvitation
                   data={{
                     ...DEFAULT_NILAME_DATA,

@@ -250,7 +250,7 @@ export function NilameInvitation({
   return (
     <div
       className={`relative overflow-hidden text-center select-none ${
-        compact ? "h-[620px] w-full overflow-y-auto rounded-[28px] border-[6px] border-zinc-800 shadow-2xl" : "min-h-screen w-full"
+        compact ? "no-scrollbar h-[620px] w-full overflow-y-auto rounded-[28px] border-[6px] border-zinc-800 shadow-2xl" : "min-h-screen w-full"
       }`}
       style={{
         backgroundColor: opened ? bgDetails : bgFront,
