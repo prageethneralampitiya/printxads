@@ -25,6 +25,7 @@ export type Product = {
   specialDiscountMinQty?: number;
   sizes: Option[];
   colors?: Option[];
+  sides?: Option[];
   materials: Option[];
   finishes: Option[];
   proofRequired: boolean;

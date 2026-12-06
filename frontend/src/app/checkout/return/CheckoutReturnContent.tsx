@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { lookupBooking } from "@/lib/api";
 import { formatDate, formatLkr } from "@/lib/format";
+import { notifyPaymentReceipt, notifyTicketBookingStage } from "@/lib/email-client";
 import { Button } from "@/components/Button";
 
 type Booking = Awaited<ReturnType<typeof lookupBooking>>;
@@ -40,9 +41,40 @@ export function CheckoutReturnContent() {
           setBooking(data);
           // If status is still pending payment/review, poll a couple of times for webhook arrival
           if (data.status === "PENDING_PAYMENT" && pollCount < 5) {
+            if (pollCount === 0) {
+              void notifyTicketBookingStage({
+                toEmail: emailParam,
+                buyerName: data.buyerName || "Guest",
+                reference: data.reference,
+                eventTitle: data.event?.title || "Event Booking",
+                stage: "PAYMENT_RECEIVED",
+                totalLkr: formatLkr(data.totalMinor),
+                ticketUrl: `${window.location.origin}/tickets/${encodeURIComponent(data.reference)}?email=${encodeURIComponent(emailParam)}`,
+              });
+            }
             pollCount++;
             setTimeout(checkStatus, 2500);
           } else {
+            if (data.status === "CONFIRMED") {
+              void notifyPaymentReceipt({
+                toEmail: emailParam,
+                customerName: data.buyerName || "Guest",
+                reference: data.reference,
+                itemSummary: data.event?.title || "Event Tickets",
+                paymentMethod: "Online Card / Gateway",
+                amountLkr: formatLkr(data.totalMinor),
+              });
+              void notifyTicketBookingStage({
+                toEmail: emailParam,
+                buyerName: data.buyerName || "Guest",
+                reference: data.reference,
+                eventTitle: data.event?.title || "Event Booking",
+                stage: "TICKET_CONFIRMED",
+                totalLkr: formatLkr(data.totalMinor),
+                ticketCodes: data.tickets?.map((t) => t.code),
+                ticketUrl: `${window.location.origin}/tickets/${encodeURIComponent(data.reference)}?email=${encodeURIComponent(emailParam)}`,
+              });
+            }
             setLoading(false);
           }
         }

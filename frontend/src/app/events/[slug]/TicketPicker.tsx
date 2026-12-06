@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { EventItem } from "@/data/events";
 import { checkoutTickets, createPaymentSession, createTicketHolds } from "@/lib/api";
 import { formatLkr } from "@/lib/format";
+import { notifyPaymentReceipt, notifyTicketBookingStage } from "@/lib/email-client";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
@@ -97,6 +98,38 @@ export function TicketPicker({ event }: { event: EventItem & { id?: string } }) 
           window.location.href = session.gateway.actionUrl;
           return;
         }
+      }
+
+      const ticketUrl = `${window.location.origin}/tickets/${encodeURIComponent(res.reference)}?email=${encodeURIComponent(parsed.data.email)}`;
+      if (res.status === "CONFIRMED") {
+        void notifyPaymentReceipt({
+          toEmail: parsed.data.email,
+          customerName: parsed.data.name,
+          reference: res.reference,
+          itemSummary: `${event.title} (${count} ticket${count > 1 ? "s" : ""})`,
+          paymentMethod: method === "CARD_GATEWAY" ? "Card Payment" : "Bank Transfer",
+          amountLkr: formatLkr(res.totalMinor),
+        });
+        void notifyTicketBookingStage({
+          toEmail: parsed.data.email,
+          buyerName: parsed.data.name,
+          reference: res.reference,
+          eventTitle: event.title,
+          stage: "TICKET_CONFIRMED",
+          totalLkr: formatLkr(res.totalMinor),
+          ticketCodes: res.tickets.map((t) => t.code),
+          ticketUrl,
+        });
+      } else {
+        void notifyTicketBookingStage({
+          toEmail: parsed.data.email,
+          buyerName: parsed.data.name,
+          reference: res.reference,
+          eventTitle: event.title,
+          stage: method === "BANK_TRANSFER" ? "WAITING_FOR_PAYMENT" : "TICKET_PROCESSING",
+          totalLkr: formatLkr(res.totalMinor),
+          ticketUrl,
+        });
       }
 
       setConfirmation({ ...res, buyerEmail: parsed.data.email });

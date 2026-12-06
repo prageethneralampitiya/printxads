@@ -6,11 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCart } from "@/lib/cart";
 import { useInvitePlatform } from "@/lib/invite-platform-store";
 import {
+  accountExists,
   loginAccount,
   logoutAccount,
   registerAccount,
+  resetAccountPassword,
   useUserAuth,
 } from "@/lib/user-auth";
+import { sendResetOtp, sendVerificationOtp, verifyOtpCode } from "@/lib/email-client";
 
 function AccountPageInner() {
   const router = useRouter();
@@ -21,24 +24,121 @@ function AccountPageInner() {
   const { count: cartCount } = useCart();
   const { state: inviteState } = useInvitePlatform();
 
-  const [mode, setMode] = useState<"register" | "login">("register");
+  const [mode, setMode] = useState<"register" | "login" | "forgot">("register");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [error, setError] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSendOtp(purpose: "verify" | "reset") {
+    setError("");
+    setStatusMsg("");
+    const normalized = email.trim().toLowerCase();
+    if (!normalized || !normalized.includes("@")) {
+      setError("Enter a valid email address first.");
+      return;
+    }
+    if (purpose === "reset" && !accountExists(normalized)) {
+      setError("No account found for that email address.");
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const res =
+        purpose === "verify"
+          ? await sendVerificationOtp(normalized, name)
+          : await sendResetOtp(normalized);
+      if (!res.ok || !res.challengeToken) {
+        setError(res.error || "Could not send code.");
+        return;
+      }
+      if (!res.configured) {
+        setError("Brevo email service (BREVO_API_KEY) is not configured yet in environment variables.");
+        return;
+      }
+      if (!res.sentViaBrevo) {
+        setError(res.error || "Brevo failed to send the email. Check BREVO_API_KEY and sender verification.");
+        return;
+      }
+      setChallengeToken(res.challengeToken);
+      setOtpSent(true);
+      setStatusMsg(`6-digit code sent to ${normalized}. Check your inbox (and spam folder).`);
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setStatusMsg("");
 
-    const res =
-      mode === "register"
-        ? registerAccount({ name, email, password, phone })
-        : loginAccount({ email, password });
+    if (mode === "forgot") {
+      if (!otpSent || !challengeToken) {
+        await handleSendOtp("reset");
+        return;
+      }
+      const check = await verifyOtpCode({
+        email,
+        code: otpCode,
+        purpose: "reset",
+        challengeToken,
+      });
+      if (!check.ok) {
+        setError(check.error || "Invalid reset code.");
+        return;
+      }
+      const resetRes = resetAccountPassword({ email, newPassword: password });
+      if (!resetRes.ok) {
+        setError(resetRes.error);
+        return;
+      }
+      const loggedIn = loginAccount({ email, password });
+      if (loggedIn.ok) {
+        setStatusMsg("Password reset successful! You are now signed in.");
+        if (nextUrl) setTimeout(() => router.push(nextUrl), 500);
+      }
+      return;
+    }
 
+    if (mode === "register") {
+      // If Brevo verification code was sent, verify it before registering
+      if (otpSent && challengeToken) {
+        const check = await verifyOtpCode({
+          email,
+          code: otpCode,
+          purpose: "verify",
+          challengeToken,
+        });
+        if (!check.ok) {
+          setError(check.error || "Invalid verification code.");
+          return;
+        }
+      }
+      const res = registerAccount({ name, email, password, phone, verified: Boolean(otpSent && challengeToken) });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      const syncParts: string[] = [];
+      if (res.syncedCart > 0) syncParts.push(`${res.syncedCart} cart item(s)`);
+      if (res.syncedInvite) syncParts.push("your invitation draft");
+      setStatusMsg(
+        syncParts.length > 0
+          ? `Account ready! Synced ${syncParts.join(" and ")} from your browser cache.`
+          : "Account ready!",
+      );
+      if (nextUrl) setTimeout(() => router.push(nextUrl), 500);
+      return;
+    }
+
+    const res = loginAccount({ email, password });
     if (!res.ok) {
       setError(res.error);
       return;
@@ -161,20 +261,27 @@ function AccountPageInner() {
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-2 rounded-full border border-white/15 bg-black/30 p-1 text-xs font-semibold">
+          <div className="mt-6 grid grid-cols-3 rounded-full border border-white/15 bg-black/30 p-1 text-[11px] font-semibold sm:text-xs">
             <button
               type="button"
-              onClick={() => { setMode("register"); setError(""); }}
+              onClick={() => { setMode("register"); setOtpSent(false); setOtpCode(""); setError(""); setStatusMsg(""); }}
               className={`rounded-full py-2 transition ${mode === "register" ? "bg-[#5b46f6] text-white" : "text-white/65 hover:text-white"}`}
             >
               Create Account
             </button>
             <button
               type="button"
-              onClick={() => { setMode("login"); setError(""); }}
+              onClick={() => { setMode("login"); setOtpSent(false); setOtpCode(""); setError(""); setStatusMsg(""); }}
               className={`rounded-full py-2 transition ${mode === "login" ? "bg-[#5b46f6] text-white" : "text-white/65 hover:text-white"}`}
             >
               Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode("forgot"); setOtpSent(false); setOtpCode(""); setError(""); setStatusMsg(""); }}
+              className={`rounded-full py-2 transition ${mode === "forgot" ? "bg-[#5b46f6] text-white" : "text-white/65 hover:text-white"}`}
+            >
+              Reset Password
             </button>
           </div>
 
@@ -210,9 +317,25 @@ function AccountPageInner() {
             )}
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Email Address
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                  Email Address
+                </label>
+                {(mode === "register" || mode === "forgot") && (
+                  <button
+                    type="button"
+                    disabled={sendingOtp}
+                    onClick={() => void handleSendOtp(mode === "register" ? "verify" : "reset")}
+                    className="text-[11px] font-semibold text-[#a799ff] hover:text-white disabled:opacity-50"
+                  >
+                    {sendingOtp
+                      ? "Sending code..."
+                      : otpSent
+                        ? "Resend 6-digit code"
+                        : "Send verification code →"}
+                  </button>
+                )}
+              </div>
               <input
                 type="email"
                 required
@@ -223,20 +346,51 @@ function AccountPageInner() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 4 characters"
-                className="mt-1.5 w-full rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#5b46f6]"
-              />
-            </div>
+            {((mode === "register" && otpSent) || (mode === "forgot" && otpSent)) && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[#a799ff]">
+                  6-Digit Email Code
+                </label>
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="Enter 6-digit code from email"
+                  className="mt-1.5 w-full rounded-xl border border-[#5b46f6]/50 bg-black/35 px-3.5 py-2.5 font-mono text-base tracking-[0.25em] text-white outline-none focus:border-[#5b46f6]"
+                />
+              </div>
+            )}
+
+            {(mode !== "forgot" || otpSent) && (
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+                    {mode === "forgot" ? "New Password" : "Password"}
+                  </label>
+                  {mode === "login" && (
+                    <button
+                      type="button"
+                      onClick={() => { setMode("forgot"); setOtpSent(false); setError(""); setStatusMsg(""); }}
+                      className="text-[11px] text-[#a799ff] hover:text-white"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 4 characters"
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#5b46f6]"
+                />
+              </div>
+            )}
 
             {error && (
               <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -251,9 +405,18 @@ function AccountPageInner() {
 
             <button
               type="submit"
-              className="w-full rounded-full bg-[#5b46f6] py-3 text-xs font-bold uppercase tracking-widest text-white shadow-lg transition hover:bg-[#4f3df5]"
+              disabled={sendingOtp}
+              className="w-full rounded-full bg-[#5b46f6] py-3 text-xs font-bold uppercase tracking-widest text-white shadow-lg transition hover:bg-[#4f3df5] disabled:opacity-50"
             >
-              {mode === "register" ? "Create Account & Sync Cache →" : "Sign In & Sync →"}
+              {mode === "register"
+                ? otpSent
+                  ? "Verify Code & Create Account →"
+                  : "Create Account & Sync Cache →"
+                : mode === "forgot"
+                  ? otpSent
+                    ? "Verify Code & Reset Password →"
+                    : "Send Reset Code to Email →"
+                  : "Sign In & Sync →"}
             </button>
           </form>
         </div>

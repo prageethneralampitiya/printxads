@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { type AdminPayment, fetchAllPayments, reconcilePayment } from "@/lib/admin-api";
 import { formatDate, formatLkr } from "@/lib/format";
+import { notifyPaymentReceipt, notifyTicketBookingStage } from "@/lib/email-client";
 import { Button } from "@/components/Button";
 import { useAdminContext } from "../AdminShell";
 import { AdminModal, StatusBadge, ToastBanner } from "../AdminUi";
@@ -66,8 +67,25 @@ function PaymentsContent() {
     }
     try {
       await reconcilePayment(p.id);
+      void notifyPaymentReceipt({
+        toEmail: p.booking.buyerEmail,
+        customerName: p.booking.buyerName,
+        reference: p.booking.reference,
+        itemSummary: `Event Ticket Booking (${p.booking.reference})`,
+        paymentMethod: p.method.replace(/_/g, " "),
+        amountLkr: formatLkr(p.amountMinor),
+      });
+      void notifyTicketBookingStage({
+        toEmail: p.booking.buyerEmail,
+        buyerName: p.booking.buyerName,
+        reference: p.booking.reference,
+        eventTitle: `Booking ${p.booking.reference}`,
+        stage: "PAYMENT_ACCEPTED",
+        totalLkr: formatLkr(p.amountMinor),
+        ticketUrl: `${window.location.origin}/tickets/${encodeURIComponent(p.booking.reference)}?email=${encodeURIComponent(p.booking.buyerEmail)}`,
+      });
       setSelected(null);
-      setToast({ msg: `Reconciled ${p.booking.reference}. QR tickets issued and queued for email/WhatsApp.`, type: "success" });
+      setToast({ msg: `Reconciled ${p.booking.reference}. Payment receipt & QR ticket email sent via Brevo.`, type: "success" });
       await load();
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : "Reconciliation failed.", type: "error" });

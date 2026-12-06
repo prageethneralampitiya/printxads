@@ -308,7 +308,7 @@ export function ProductEditorModal({
   }
 
   function updateOptionList(
-    key: "sizes" | "colors" | "materials" | "finishes",
+    key: "sizes" | "colors" | "sides" | "materials" | "finishes",
     idx: number,
     patch: Partial<Option>,
   ) {
@@ -899,6 +899,85 @@ export function ProductEditorModal({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Printing Sides (Optional: Single-Sided / Double-Sided) */}
+          <div className="space-y-3 rounded-sm border border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-forest">Printing Sides (Optional)</h4>
+                <p className="text-xs text-muted">
+                  Add Single-Sided / Double-Sided options if applicable (e.g. flyers, business cards, PVC cards).
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {(draft.sides?.length ?? 0) === 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        sides: [
+                          { id: "single", label: "Single-Sided", addPerUnitMinor: 0 },
+                          { id: "double", label: "Double-Sided", factor: 1.5 },
+                        ],
+                      })
+                    }
+                  >
+                    + Enable Single / Double Sided
+                  </Button>
+                )}
+                {(draft.sides?.length ?? 0) > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        sides: [
+                          ...(draft.sides ?? []),
+                          { id: `side-${Date.now()}`, label: "Custom Side", addPerUnitMinor: 0 },
+                        ],
+                      })
+                    }
+                  >
+                    + Add Side Option
+                  </Button>
+                )}
+              </div>
+            </div>
+            {(draft.sides?.length ?? 0) > 0 && (
+              <div className="space-y-2">
+                {(draft.sides ?? []).map((sd, i) => (
+                  <div key={sd.id + i} className="flex flex-wrap items-center gap-2 rounded-sm bg-ivory/50 p-2">
+                    <input
+                      value={sd.label}
+                      placeholder="e.g. Single-Sided / Double-Sided"
+                      onChange={(e) => updateOptionList("sides", i, { label: e.target.value })}
+                      className="min-w-[180px] flex-1 rounded-sm border border-line bg-paper px-3 py-1.5 text-sm text-ink"
+                    />
+                    <VariationPriceControl
+                      opt={sd}
+                      baseUnitMinor={draft.baseUnitMinor}
+                      onChange={(patch) => updateOptionList("sides", i, patch)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          sides: (draft.sides ?? []).filter((_, idx) => idx !== i),
+                        })
+                      }
+                      className="px-2 text-xs text-danger hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-3 border-t border-line pt-4">

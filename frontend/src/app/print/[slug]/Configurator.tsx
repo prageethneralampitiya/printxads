@@ -7,6 +7,7 @@ import { addToCart, saveLocalOrder } from "@/lib/cart";
 import { useHomeConfig } from "@/lib/home-config";
 import { UI_COPY, useLang } from "@/lib/i18n";
 import { estimate, nextDiscountTier } from "@/lib/pricing";
+import { notifyPrintOrderStatus } from "@/lib/email-client";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 import { Placeholder } from "@/components/Placeholder";
@@ -19,9 +20,11 @@ export function Configurator({ product }: { product: CustomProduct }) {
   const [lang] = useLang();
   const tr = UI_COPY[lang].printShop;
   const waNumber = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
-  const colors = product.colors ?? [];
+  const colors = useMemo(() => product.colors ?? [], [product.colors]);
+  const sides = useMemo(() => product.sides ?? [], [product.sides]);
   const [sizeId, setSizeId] = useState(product.sizes[0]!.id);
   const [colorId, setColorId] = useState(colors[0]?.id ?? "");
+  const [sideId, setSideId] = useState(sides[0]?.id ?? "");
   const [materialId, setMaterialId] = useState(product.materials[0]!.id);
   const [finishId, setFinishId] = useState(product.finishes[0]!.id);
   const [quantity, setQuantity] = useState(product.quantities[0] ?? product.minQty);
@@ -38,6 +41,11 @@ export function Configurator({ product }: { product: CustomProduct }) {
     } else if (colors.length === 0 && colorId !== "") {
       setColorId("");
     }
+    if (sides.length > 0 && !sides.some((sd) => sd.id === sideId)) {
+      setSideId(sides[0]!.id);
+    } else if (sides.length === 0 && sideId !== "") {
+      setSideId("");
+    }
     if (!product.materials.some((m) => m.id === materialId)) {
       setMaterialId(product.materials[0]!.id);
     }
@@ -49,7 +57,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
       setQuantity(nextQ);
       setQtyRaw(String(nextQ));
     }
-  }, [product, colors, sizeId, colorId, materialId, finishId, quantity]);
+  }, [product, colors, sides, sizeId, colorId, sideId, materialId, finishId, quantity]);
 
   function applyQuantity(q: number) {
     const clamped = Math.max(product.minQty, Math.min(1_000_000, Math.floor(q)));
@@ -78,12 +86,21 @@ export function Configurator({ product }: { product: CustomProduct }) {
   const [created, setCreated] = useState<{ reference: string; status: string; totalMinor: number } | null>(null);
 
   const est = useMemo(
-    () => estimate(product, { sizeId, colorId: colorId || undefined, materialId, finishId, quantity }),
-    [product, sizeId, colorId, materialId, finishId, quantity],
+    () =>
+      estimate(product, {
+        sizeId,
+        colorId: colorId || undefined,
+        sideId: sideId || undefined,
+        materialId,
+        finishId,
+        quantity,
+      }),
+    [product, sizeId, colorId, sideId, materialId, finishId, quantity],
   );
 
   const sizeLabel = product.sizes.find((s) => s.id === sizeId)?.label ?? sizeId;
   const colorLabel = colors.find((c) => c.id === colorId)?.label;
+  const sideLabel = sides.find((sd) => sd.id === sideId)?.label;
   const materialLabel = product.materials.find((m) => m.id === materialId)?.label ?? materialId;
   const finishLabel = product.finishes.find((f) => f.id === finishId)?.label ?? finishId;
 
@@ -132,6 +149,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
       `*Product:* ${product.name}`,
       `*Size:* ${sizeLabel}`,
       ...(colorLabel ? [`*Color:* ${colorLabel}`] : []),
+      ...(sideLabel ? [`*Printing Sides:* ${sideLabel}`] : []),
       `*Material:* ${materialLabel}`,
       `*Finish:* ${finishLabel}`,
       `*Quantity:* ${quantity.toLocaleString("en-LK")}`,
@@ -184,6 +202,16 @@ export function Configurator({ product }: { product: CustomProduct }) {
         deliveryMethod: "DELIVERY",
         paymentMethod: "CARD",
         createdAt: new Date().toISOString(),
+      });
+      void notifyPrintOrderStatus({
+        toEmail: parsed.data.email,
+        customerName: parsed.data.name,
+        reference: res.reference,
+        productName: colorLabel ? `${product.name} (${colorLabel})` : product.name,
+        quantity,
+        status: res.status,
+        totalLkr: formatLkr(res.totalMinor),
+        trackUrl: `${window.location.origin}/track`,
       });
       setCreated(res);
     } finally {
@@ -265,6 +293,43 @@ export function Configurator({ product }: { product: CustomProduct }) {
                         +{formatLkr(c.addPerUnitMinor ?? 0)}/u
                       </span>
                     ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Printing Sides (if configured) */}
+        {sides.length > 0 && (
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-white/75">
+              Printing Sides
+            </label>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {sides.map((sd) => {
+                const active = sd.id === sideId;
+                return (
+                  <button
+                    key={sd.id}
+                    type="button"
+                    onClick={() => setSideId(sd.id)}
+                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-xs transition ${
+                      active
+                        ? "border-[#5b46f6] bg-[#5b46f6]/20 text-white shadow-[0_0_16px_rgba(91,70,246,0.25)]"
+                        : "border-white/15 bg-black/25 text-white/75 hover:border-white/30 hover:text-white"
+                    }`}
+                  >
+                    <span className="font-semibold">{sd.label}</span>
+                    <span className="font-mono text-[11px] text-[#a799ff]">
+                      {sd.priceMinor != null && sd.priceMinor > 0
+                        ? formatLkr(sd.priceMinor)
+                        : (sd.addPerUnitMinor ?? 0) > 0
+                          ? `+${formatLkr(sd.addPerUnitMinor ?? 0)}/u`
+                          : (sd.factor ?? 1) !== 1
+                            ? `${sd.factor}×`
+                            : "Standard"}
+                    </span>
                   </button>
                 );
               })}
@@ -407,6 +472,50 @@ export function Configurator({ product }: { product: CustomProduct }) {
               })}
             </div>
           </div>
+
+          {/* Visible Bulk Quantity Price Tier Table */}
+          {((product.discountTiers?.length ?? 0) > 0 || (product.specialDiscountMinQty ?? 0) > 0) && (
+            <div className="border-t border-white/10 pt-2.5">
+              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-white/55">
+                Bulk Quantity Rates (Click to apply)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(product.discountTiers ?? []).map((tier, idx) => {
+                  const active =
+                    quantity >= tier.minQty &&
+                    !(product.discountTiers ?? []).some(
+                      (other) => other.minQty > tier.minQty && quantity >= other.minQty,
+                    );
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => applyQuantity(tier.minQty)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] transition ${
+                        active
+                          ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 font-semibold"
+                          : "border-white/10 bg-white/5 text-white/75 hover:border-white/30"
+                      }`}
+                    >
+                      Qty {tier.minQty.toLocaleString("en-LK")}+ ·{" "}
+                      {tier.unitPriceMinor != null && tier.unitPriceMinor > 0
+                        ? `${formatLkr(tier.unitPriceMinor)}/u`
+                        : `${tier.discountPct ?? 0}% off`}
+                    </button>
+                  );
+                })}
+                {product.specialDiscountMinQty != null && product.specialDiscountMinQty > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => applyQuantity(product.specialDiscountMinQty!)}
+                    className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                  >
+                    {product.specialDiscountMinQty.toLocaleString("en-LK")}+ · Special Discount
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {est?.specialDiscountReached && (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/40 bg-amber-500/15 p-3 text-xs text-amber-100">
@@ -587,6 +696,7 @@ export function Configurator({ product }: { product: CustomProduct }) {
             <dl className="mt-4 space-y-2.5 text-sm">
               <div className="flex justify-between"><dt className="text-white/60">Selected Size</dt><dd className="text-white">{sizeLabel}</dd></div>
               {colorLabel && <div className="flex justify-between"><dt className="text-white/60">Selected Color</dt><dd className="text-white">{colorLabel}</dd></div>}
+              {sideLabel && <div className="flex justify-between"><dt className="text-white/60">Printing Sides</dt><dd className="text-white">{sideLabel}</dd></div>}
               <div className="flex justify-between"><dt className="text-white/60">Material</dt><dd className="text-white">{materialLabel}</dd></div>
               <div className="flex justify-between"><dt className="text-white/60">Finish</dt><dd className="text-white">{finishLabel}</dd></div>
               <div className="flex justify-between border-t border-white/10 pt-2.5">
@@ -626,6 +736,17 @@ export function Configurator({ product }: { product: CustomProduct }) {
             <li>{product.proofRequired ? "A proof is sent for your approval before printing." : "No proof required."}</li>
             <li>Delivery or studio pickup is selected at cart checkout.</li>
           </ul>
+          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/10 pt-4 text-center text-[11px]">
+            <div className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-white/80">
+              Island-wide Delivery
+            </div>
+            <div className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-white/80">
+              Quality Proofing
+            </div>
+            <div className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-white/80">
+              WhatsApp Support
+            </div>
+          </div>
         </div>
       </aside>
     </div>

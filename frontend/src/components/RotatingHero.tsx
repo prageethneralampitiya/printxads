@@ -376,14 +376,6 @@ export function RotatingHero() {
               </h1>
             </div>
 
-            {/* Minimalist Signature Accent Bar */}
-            <div className="mt-3 flex items-center gap-3" aria-hidden="true">
-              <span className="h-[3px] w-12 rounded-full transition-colors duration-500" style={{ backgroundColor: current.accentHex }} />
-              <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#F5F3FF]/65 sm:text-[11px]">
-                {current.category}
-              </span>
-            </div>
-
             {current.description && (
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#F5F3FF]/80 sm:text-[15px] md:text-base">
                 {current.description}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { createPrintOrder } from "@/lib/api";
 import { clearCart, removeFromCart, saveLocalOrder, useCart } from "@/lib/cart";
+import { notifyPaymentReceipt, notifyPrintOrderStatus } from "@/lib/email-client";
 import { formatLkr } from "@/lib/format";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 
@@ -81,8 +82,27 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
           paymentMethod,
           createdAt: new Date().toISOString(),
         });
+        void notifyPrintOrderStatus({
+          toEmail: parsed.data.email,
+          customerName: parsed.data.name,
+          reference: ref,
+          productName: `${item.productName} (${item.sizeLabel})`,
+          quantity: item.quantity,
+          status,
+          totalLkr: formatLkr(total),
+          trackUrl: `${window.location.origin}/track`,
+        });
         refs.push(ref);
       }
+
+      void notifyPaymentReceipt({
+        toEmail: parsed.data.email,
+        customerName: parsed.data.name,
+        reference: refs.join(", "),
+        itemSummary: `${items.length} Print Shop item(s)`,
+        paymentMethod,
+        amountLkr: formatLkr(grandTotalMinor),
+      });
 
       clearCart();
       setReceipt({ references: refs, totalMinor: grandTotalMinor, email: parsed.data.email });

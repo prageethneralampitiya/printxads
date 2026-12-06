@@ -7,6 +7,7 @@ export interface UserAccount {
   name: string;
   email: string;
   phone?: string;
+  verified?: boolean;
   createdAt: string;
 }
 
@@ -106,6 +107,7 @@ export function registerAccount(input: {
   email: string;
   password: string;
   phone?: string;
+  verified?: boolean;
 }): { ok: true; user: UserAccount; syncedCart: number; syncedInvite: boolean } | { ok: false; error: string } {
   const email = input.email.trim().toLowerCase();
   if (!input.name.trim() || !email || input.password.length < 4) {
@@ -120,6 +122,7 @@ export function registerAccount(input: {
     name: input.name.trim(),
     email,
     phone: input.phone?.trim() || undefined,
+    verified: input.verified ?? false,
     password: input.password,
     createdAt: new Date().toISOString(),
   };
@@ -130,6 +133,7 @@ export function registerAccount(input: {
     name: newUser.name,
     email: newUser.email,
     phone: newUser.phone,
+    verified: newUser.verified,
     createdAt: newUser.createdAt,
   };
   window.localStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
@@ -153,12 +157,36 @@ export function loginAccount(input: {
     name: found.name,
     email: found.email,
     phone: found.phone,
+    verified: found.verified,
     createdAt: found.createdAt,
   };
   window.localStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
   const synced = syncCachedDataToAccount(publicUser.id);
   window.dispatchEvent(new CustomEvent(AUTH_EVENT));
   return { ok: true, user: publicUser, ...synced };
+}
+
+export function resetAccountPassword(input: {
+  email: string;
+  newPassword: string;
+}): { ok: true } | { ok: false; error: string } {
+  const email = input.email.trim().toLowerCase();
+  if (!email || input.newPassword.length < 4) {
+    return { ok: false, error: "Password must be at least 4 characters." };
+  }
+  const users = readUsers();
+  const idx = users.findIndex((u) => u.email === email);
+  if (idx === -1) {
+    return { ok: false, error: "No account found with this email address." };
+  }
+  users[idx] = { ...users[idx]!, password: input.newPassword, verified: true };
+  writeUsers(users);
+  return { ok: true };
+}
+
+export function accountExists(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  return readUsers().some((u) => u.email === normalized);
 }
 
 export function logoutAccount(): void {

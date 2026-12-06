@@ -1,6 +1,13 @@
 import type { DiscountTier, Option, Product } from "@/data/products";
 
-export type Selection = { sizeId: string; colorId?: string; materialId: string; finishId: string; quantity: number };
+export type Selection = {
+  sizeId: string;
+  colorId?: string;
+  sideId?: string;
+  materialId: string;
+  finishId: string;
+  quantity: number;
+};
 export type Estimate = {
   unitMinor: number;
   regularUnitMinor?: number;
@@ -80,13 +87,16 @@ export function estimate(product: Product, sel: Selection): Estimate | null {
   const material = find(product.materials, sel.materialId);
   const finish = find(product.finishes, sel.finishId);
   const color = product.colors?.length && sel.colorId ? find(product.colors, sel.colorId) : undefined;
+  const side = product.sides?.length && sel.sideId ? find(product.sides, sel.sideId) : undefined;
   if (!size || !material || !finish) return null;
   if (product.colors?.length && sel.colorId && !color) return null;
+  if (product.sides?.length && sel.sideId && !side) return null;
   if (!Number.isInteger(sel.quantity) || sel.quantity < product.minQty || sel.quantity > 1_000_000) return null;
 
   let unit = applyOptionPrice(product.baseUnitMinor, size);
   unit = applyOptionPrice(unit, material);
   unit = applyOptionPrice(unit, color);
+  unit = applyOptionPrice(unit, side);
   unit = applyOptionPrice(unit, finish);
 
   const regularUnitMinor = Math.round(unit);
