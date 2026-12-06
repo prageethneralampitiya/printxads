@@ -8,12 +8,15 @@ import { VideoCinemaInvitation, VIDEO_CINEMA_THEMES } from "@/components/VideoCi
 import { formatLkr } from "@/lib/format";
 import { useHomeConfig } from "@/lib/home-config";
 import {
+  getTemplateFeeMinor,
   PLATFORM_TEMPLATES,
+  type GuestInviteType,
   type InvitationLayoutStyle,
   type SectionKey,
   type VideoCinemaThemeId,
   useInvitePlatform,
 } from "@/lib/invite-platform-store";
+import { normalizeWhatsAppPhone } from "@/lib/events-r2";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
 import { uploadMediaFile } from "@/lib/storage-client";
 
@@ -39,8 +42,25 @@ export default function InvitationStudioPlatformPage() {
   // Guest form state
   const [newGuestName, setNewGuestName] = useState("");
   const [newGuestPhone, setNewGuestPhone] = useState("");
+  const [newGuestInviteType, setNewGuestInviteType] = useState<GuestInviteType>("COUPLE");
   const [newGuestParty, setNewGuestParty] = useState("2");
   const [newGuestTable, setNewGuestTable] = useState("Table 1");
+  const [bulkGuestText, setBulkGuestText] = useState("");
+  const [previewGuestId, setPreviewGuestId] = useState<string>("");
+
+  // Template Fee Payment Gate state
+  const [invBuyerName, setInvBuyerName] = useState("");
+  const [invBuyerEmail, setInvBuyerEmail] = useState("");
+  const [invBuyerPhone, setInvBuyerPhone] = useState("");
+  const [invPayMethod, setInvPayMethod] = useState<"CARD_SANDBOX" | "BANK_TRANSFER">("CARD_SANDBOX");
+  const [invReceiptUrl, setInvReceiptUrl] = useState("");
+  const [invUploadingReceipt, setInvUploadingReceipt] = useState(false);
+  const [invPayBusy, setInvPayBusy] = useState(false);
+  const [invPayError, setInvPayError] = useState("");
+
+  const templateFeeMinor = getTemplateFeeMinor(state.templateId);
+  const isPaid = state.paymentStatus === "CONFIRMED" && Boolean(state.publishedSlug);
+  const isWaitingBank = state.paymentStatus === "WAITING_CONFIRMATION";
 
   // Task & Budget form state
   const [newTask, setNewTask] = useState("");
@@ -108,6 +128,23 @@ export default function InvitationStudioPlatformPage() {
     }
   }
 
+  async function syncGuestsToR2(nextGuests: typeof state.guests) {
+    if (!state.publishedSlug) return;
+    try {
+      await fetch("/api/orders/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "sync_invitation_guests",
+          slug: state.publishedSlug,
+          guests: nextGuests,
+        }),
+      });
+    } catch {
+      // ignore transient errors
+    }
+  }
+
   function handleAddGuest(e: React.FormEvent) {
     e.preventDefault();
     if (!newGuestName.trim()) return;
@@ -116,23 +153,166 @@ export default function InvitationStudioPlatformPage() {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .slice(0, 14);
-    setState({
-      ...state,
-      guests: [
-        {
-          id: `g-${Date.now()}`,
-          name: newGuestName.trim(),
-          phone: newGuestPhone.trim(),
-          partySize: Math.max(1, Number(newGuestParty) || 1),
-          table: newGuestTable.trim() || "Table 1",
-          rsvp: "PENDING",
-          token: `${token}-${Date.now().toString().slice(-3)}`,
-        },
-        ...state.guests,
-      ],
-    });
+    const newId = `g-${Date.now()}`;
+    const nextGuests = [
+      {
+        id: newId,
+        name: newGuestName.trim(),
+        phone: newGuestPhone.trim(),
+        partySize: Math.max(1, Number(newGuestParty) || 1),
+        inviteType: newGuestInviteType,
+        table: newGuestTable.trim() || "Table 1",
+        rsvp: "PENDING" as const,
+        token: `${token}-${Date.now().toString().slice(-3)}`,
+      },
+      ...state.guests,
+    ];
+    setState({ ...state, guests: nextGuests });
+    setPreviewGuestId(newId);
+    void syncGuestsToR2(nextGuests);
     setNewGuestName("");
     setNewGuestPhone("");
+  }
+
+  function inferInviteType(rawType: string | undefined, partySize: number): GuestInviteType {
+    const t = (rawType || "").toUpperCase();
+    if (t.includes("FAMILY")) return "FAMILY";
+    if (t.includes("COUPLE")) return "COUPLE";
+    if (t.includes("SINGLE")) return "SINGLE";
+    if (partySize <= 1) return "SINGLE";
+    if (partySize === 2) return "COUPLE";
+    return "FAMILY";
+  }
+
+  function handleBulkImportGuests() {
+    const lines = bulkGuestText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const added = lines.map((line, idx) => {
+      const parts = line.split(/[,\t|]/).map((p) => p.trim());
+      const name = parts[0] || `Guest ${idx + 1}`;
+      const phone = parts[1] || "";
+      const maybeNum = Number(parts[2]);
+      const hasTypeWord = Number.isNaN(maybeNum) && Boolean(parts[2]);
+      const partySize = hasTypeWord
+        ? Math.max(1, Number(parts[3]) || (parts[2]?.toUpperCase().includes("SINGLE") ? 1 : parts[2]?.toUpperCase().includes("COUPLE") ? 2 : 4))
+        : Math.max(1, maybeNum || 1);
+      const inviteType = inferInviteType(hasTypeWord ? parts[2] : undefined, partySize);
+      const slugTok = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12) || "guest";
+      return {
+        id: `g-${Date.now()}-${idx}`,
+        name,
+        phone,
+        partySize,
+        inviteType,
+        table: "Table 1",
+        rsvp: "PENDING" as const,
+        token: `${slugTok}-${Date.now().toString().slice(-3)}${idx}`,
+      };
+    });
+
+    const nextGuests = [...added, ...state.guests];
+    setState({ ...state, guests: nextGuests });
+    if (added[0]) setPreviewGuestId(added[0].id);
+    void syncGuestsToR2(nextGuests);
+    setBulkGuestText("");
+  }
+
+  async function handleInvitationCheckout(cardSandboxOutcome?: "SUCCESS" | "FAILED") {
+    setInvPayError("");
+    if (!invBuyerName.trim() || !invBuyerEmail.trim() || !invBuyerPhone.trim()) {
+      setInvPayError("Please enter your Full Name, Email, and WhatsApp Number.");
+      return;
+    }
+    if (invPayMethod === "BANK_TRANSFER" && !invReceiptUrl) {
+      setInvPayError("Please upload your bank transfer receipt first.");
+      return;
+    }
+
+    const tplLabel =
+      PLATFORM_TEMPLATES.find((t) => t.id === state.templateId)?.label ?? state.templateId;
+
+    setInvPayBusy(true);
+    try {
+      const res = await fetch("/api/orders/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "invitation_checkout",
+          checkout: {
+            templateId: state.templateId,
+            templateLabel: tplLabel,
+            coupleTitle: `${state.data.brideName} & ${state.data.groomName}`,
+            eventDate: state.data.dateLabel,
+            venue: `${state.data.hotelTitle} (${state.data.hotelLocation})`,
+            buyerName: invBuyerName.trim(),
+            buyerEmail: invBuyerEmail.trim(),
+            buyerPhone: invBuyerPhone.trim(),
+            feeMinor: templateFeeMinor,
+            paymentMethod: invPayMethod,
+            cardSandboxOutcome,
+            receiptUrl: invPayMethod === "BANK_TRANSFER" ? invReceiptUrl : undefined,
+            snapshot: state,
+          },
+        }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        invitation?: {
+          id: string;
+          slug?: string;
+          paymentStatus?: "WAITING_CONFIRMATION" | "CONFIRMED";
+          paymentMethod?: "CARD_SANDBOX" | "BANK_TRANSFER";
+          receiptUrl?: string;
+        };
+      };
+      if (!res.ok || !payload.ok || !payload.invitation) {
+        setInvPayError(payload.error || "Could not process template fee payment.");
+        return;
+      }
+
+      setState({
+        ...state,
+        bookingRef: payload.invitation.id,
+        publishedSlug: payload.invitation.slug,
+        paymentStatus: payload.invitation.paymentStatus ?? "CONFIRMED",
+        paymentMethod: payload.invitation.paymentMethod,
+        receiptUrl: payload.invitation.receiptUrl,
+      });
+    } catch (err) {
+      setInvPayError(err instanceof Error ? err.message : "Network error during checkout.");
+    } finally {
+      setInvPayBusy(false);
+    }
+  }
+
+  async function refreshInvitationPaymentStatus() {
+    if (!state.bookingRef) return;
+    setInvPayBusy(true);
+    try {
+      const res = await fetch(
+        `/api/orders/store?ref=${encodeURIComponent(state.bookingRef)}`,
+        { cache: "no-store" },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          invitation?: { paymentStatus?: "WAITING_CONFIRMATION" | "CONFIRMED" | "REJECTED"; slug?: string };
+        };
+        if (data.invitation?.paymentStatus) {
+          setState({
+            ...state,
+            paymentStatus: data.invitation.paymentStatus,
+            publishedSlug: data.invitation.slug || state.publishedSlug,
+          });
+        }
+      }
+    } finally {
+      setInvPayBusy(false);
+    }
   }
 
   function buildPublishWhatsAppUrl() {
@@ -941,20 +1121,35 @@ export default function InvitationStudioPlatformPage() {
                 <h1 className="mt-1 font-display text-3xl font-bold text-zinc-900">Guest List &amp; Links</h1>
               </div>
 
-              <form onSubmit={handleAddGuest} className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:grid-cols-4">
+              <form onSubmit={handleAddGuest} className="grid gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:grid-cols-5">
                 <input
                   required
                   value={newGuestName}
                   onChange={(e) => setNewGuestName(e.target.value)}
-                  placeholder="Guest name"
+                  placeholder="Guest / Family name"
                   className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
                 />
                 <input
                   value={newGuestPhone}
                   onChange={(e) => setNewGuestPhone(e.target.value)}
-                  placeholder="WhatsApp (9477...)"
+                  placeholder="WhatsApp (077...)"
                   className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
                 />
+                <select
+                  value={newGuestInviteType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as GuestInviteType;
+                    setNewGuestInviteType(nextType);
+                    if (nextType === "SINGLE") setNewGuestParty("1");
+                    else if (nextType === "COUPLE") setNewGuestParty("2");
+                    else if (Number(newGuestParty) < 3) setNewGuestParty("4");
+                  }}
+                  className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                >
+                  <option value="SINGLE">Single Person</option>
+                  <option value="COUPLE">Couple</option>
+                  <option value="FAMILY">Family</option>
+                </select>
                 <input
                   type="number"
                   min={1}
@@ -968,43 +1163,322 @@ export default function InvitationStudioPlatformPage() {
                 </button>
               </form>
 
+              {/* PAYMENT GATE OR UNLOCKED SHARE BANNER */}
+              {!isPaid ? (
+                <div className="rounded-2xl border-2 border-[#ce2b59]/30 bg-white p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+                    <div>
+                      <span className="inline-block rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#ce2b59]">
+                        Template Fee Required to Share
+                      </span>
+                      <h2 className="mt-1 font-display text-xl font-bold text-zinc-900">
+                        Unlock Unlimited Guest Invites &amp; Your Unique Link
+                      </h2>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[11px] text-zinc-500">One-time Template Fee</p>
+                      <p className="font-display text-2xl font-bold text-[#ce2b59]">
+                        {formatLkr(templateFeeMinor)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isWaitingBank ? (
+                    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                      <p className="font-bold">
+                        Bank Transfer Receipt Received (Ref: {state.bookingRef}) — Waiting Admin Verification
+                      </p>
+                      <p>
+                        Your customized invitation and receipt have been submitted. Once our admin confirms your
+                        bank transfer, your unique link (<code>/i/{state.publishedSlug}</code>) and unlimited
+                        WhatsApp sharing will unlock automatically.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={invPayBusy}
+                          onClick={() => void refreshInvitationPaymentStatus()}
+                          className="rounded-lg bg-amber-800 px-3.5 py-2 font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
+                        >
+                          {invPayBusy ? "Checking..." : "Check Confirmation Status"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <input
+                          value={invBuyerName}
+                          onChange={(e) => setInvBuyerName(e.target.value)}
+                          placeholder="Your Full Name *"
+                          className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="email"
+                          value={invBuyerEmail}
+                          onChange={(e) => setInvBuyerEmail(e.target.value)}
+                          placeholder="Your Email *"
+                          className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="tel"
+                          value={invBuyerPhone}
+                          onChange={(e) => setInvBuyerPhone(e.target.value)}
+                          placeholder="Your WhatsApp (077...) *"
+                          className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zinc-200 p-3 text-xs hover:border-[#ce2b59]">
+                          <input
+                            type="radio"
+                            name="invPayMethod"
+                            checked={invPayMethod === "CARD_SANDBOX"}
+                            onChange={() => {
+                              setInvPayMethod("CARD_SANDBOX");
+                              setInvPayError("");
+                            }}
+                            className="mt-0.5"
+                          />
+                          <div>
+                            <p className="font-semibold text-zinc-900">Card Payment (Sandbox Test)</p>
+                            <p className="text-zinc-500">Instant unlock on Payment Complete</p>
+                          </div>
+                        </label>
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zinc-200 p-3 text-xs hover:border-[#ce2b59]">
+                          <input
+                            type="radio"
+                            name="invPayMethod"
+                            checked={invPayMethod === "BANK_TRANSFER"}
+                            onChange={() => {
+                              setInvPayMethod("BANK_TRANSFER");
+                              setInvPayError("");
+                            }}
+                            className="mt-0.5"
+                          />
+                          <div>
+                            <p className="font-semibold text-zinc-900">Bank Transfer (Upload Receipt)</p>
+                            <p className="text-zinc-500">Unlocks after Admin confirms slip</p>
+                          </div>
+                        </label>
+                      </div>
+
+                      {invPayMethod === "BANK_TRANSFER" && (
+                        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+                          <p className="font-semibold text-zinc-900">
+                            Transfer {formatLkr(templateFeeMinor)} and upload your bank receipt:
+                          </p>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setInvUploadingReceipt(true);
+                              setInvPayError("");
+                              try {
+                                const uploaded = await uploadMediaFile(file, "receipts");
+                                setInvReceiptUrl(uploaded.url);
+                              } catch (err) {
+                                setInvPayError(
+                                  err instanceof Error ? err.message : "Failed to upload receipt.",
+                                );
+                              } finally {
+                                setInvUploadingReceipt(false);
+                              }
+                            }}
+                            className="block w-full text-xs"
+                          />
+                          {invUploadingReceipt && (
+                            <p className="text-sky-700">Uploading receipt...</p>
+                          )}
+                          {invReceiptUrl && (
+                            <p className="font-medium text-emerald-700">
+                              Receipt uploaded:{" "}
+                              <a href={invReceiptUrl} target="_blank" rel="noreferrer" className="underline">
+                                View receipt
+                              </a>
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {invPayError && (
+                        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                          {invPayError}
+                        </p>
+                      )}
+
+                      {invPayMethod === "CARD_SANDBOX" ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            disabled={invPayBusy}
+                            onClick={() => void handleInvitationCheckout("SUCCESS")}
+                            className="rounded-xl bg-[#ce2b59] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#b02047] disabled:opacity-50"
+                          >
+                            {invPayBusy ? "Processing..." : "Payment Complete (Sandbox)"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={invPayBusy}
+                            onClick={() => void handleInvitationCheckout("FAILED")}
+                            className="rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Payment Not Complete
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={invPayBusy || invUploadingReceipt}
+                          onClick={() => void handleInvitationCheckout()}
+                          className="w-full rounded-xl bg-zinc-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-zinc-800 disabled:opacity-50"
+                        >
+                          {invPayBusy ? "Submitting..." : "Submit Bank Transfer Receipt"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
+                  <div>
+                    <span className="inline-block rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                      Unlocked · Unlimited Invites Active
+                    </span>
+                    <p className="mt-1 font-semibold text-emerald-950">
+                      Your Unique Invitation Link:{" "}
+                      <Link
+                        href={`/i/${state.publishedSlug}`}
+                        target="_blank"
+                        className="font-mono underline"
+                      >
+                        /i/{state.publishedSlug}
+                      </Link>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== "undefined") {
+                        void navigator.clipboard.writeText(
+                          `${window.location.origin}/i/${state.publishedSlug}`,
+                        );
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2000);
+                      }
+                    }}
+                    className="rounded-lg bg-emerald-700 px-3.5 py-2 font-semibold text-white hover:bg-emerald-800"
+                  >
+                    {copiedLink ? "✓ Link Copied!" : "Copy Master Link"}
+                  </button>
+                </div>
+              )}
+
+              {/* Bulk Paste Unlimited Guests */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+                    Bulk Add WhatsApp &amp; Name List (Unlimited Guests)
+                  </p>
+                  <span className="text-[11px] text-zinc-500">
+                    Format: Name, WhatsApp Number, Invitee Count
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={bulkGuestText}
+                  onChange={(e) => setBulkGuestText(e.target.value)}
+                  placeholder={"Kasun Perera, 0771234567, 2\nAmaya Silva, 0719876543, 4"}
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleBulkImportGuests}
+                  className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                >
+                  + Import Guest List
+                </button>
+              </div>
+
               <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500">
                     <tr>
                       <th className="p-3.5">Guest</th>
-                      <th className="p-3.5">Seats</th>
-                      <th className="p-3.5">Table</th>
-                      <th className="p-3.5">WhatsApp Link</th>
+                      <th className="p-3.5">Invitees</th>
+                      <th className="p-3.5">Unique Invite Link</th>
+                      <th className="p-3.5">WhatsApp Share</th>
                       <th className="p-3.5"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
                     {state.guests.map((g) => {
-                      const waUrl = `https://wa.me/${g.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                        `Dear ${g.name}, you are warmly invited to ${state.data.brideName} & ${state.data.groomName}'s celebration! Open your personal invitation here: ${typeof window !== "undefined" ? window.location.origin : ""}/i/demo`,
+                      const origin = typeof window !== "undefined" ? window.location.origin : "";
+                      const personalUrl = isPaid
+                        ? `${origin}/i/${state.publishedSlug}?g=${encodeURIComponent(g.token)}`
+                        : `${origin}/i/demo`;
+                      const waPhone = normalizeWhatsAppPhone(g.phone);
+                      const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
+                        `Dear ${g.name},\n\nYou and your family/party (${g.partySize} ${g.partySize === 1 ? "guest" : "guests"}) are warmly invited to ${state.data.brideName} & ${state.data.groomName}'s celebration on ${state.data.dateLabel} at ${state.data.hotelTitle}!\n\nOpen your personal invitation & RSVP here:\n${personalUrl}`,
                       )}`;
                       return (
                         <tr key={g.id}>
-                          <td className="p-3.5 font-medium text-zinc-900">{g.name}</td>
-                          <td className="p-3.5">{g.partySize}</td>
-                          <td className="p-3.5 text-zinc-600">{g.table}</td>
                           <td className="p-3.5">
-                            <a
-                              href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/25"
-                            >
-                              Send via WhatsApp →
-                            </a>
+                            <p className="font-medium text-zinc-900">{g.name}</p>
+                            <p className="text-xs text-zinc-500">{g.phone || "No phone"}</p>
+                          </td>
+                          <td className="p-3.5">
+                            <span className="font-semibold">{g.partySize}</span>{" "}
+                            <span className="ml-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
+                              {g.inviteType === "FAMILY"
+                                ? "Family"
+                                : g.inviteType === "COUPLE"
+                                  ? "Couple"
+                                  : g.inviteType === "SINGLE"
+                                    ? "Single"
+                                    : g.partySize === 1
+                                      ? "Single"
+                                      : g.partySize === 2
+                                        ? "Couple"
+                                        : "Family"}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-xs font-mono text-zinc-600">
+                            {isPaid ? (
+                              <Link href={`/i/${state.publishedSlug}?g=${g.token}`} target="_blank" className="text-sky-700 underline">
+                                /i/{state.publishedSlug}?g={g.token}
+                              </Link>
+                            ) : (
+                              <span className="text-zinc-400">Locked until paid</span>
+                            )}
+                          </td>
+                          <td className="p-3.5">
+                            {isPaid ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-block rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/25"
+                              >
+                                Send via WhatsApp →
+                              </a>
+                            ) : (
+                              <span className="inline-block rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-400">
+                                Pay fee to unlock
+                              </span>
+                            )}
                           </td>
                           <td className="p-3.5 text-right">
                             <button
                               type="button"
-                              onClick={() =>
-                                setState({ ...state, guests: state.guests.filter((item) => item.id !== g.id) })
-                              }
+                              onClick={() => {
+                                const nextGuests = state.guests.filter((item) => item.id !== g.id);
+                                setState({ ...state, guests: nextGuests });
+                                void syncGuestsToR2(nextGuests);
+                              }}
                               className="text-xs text-rose-600 hover:underline"
                             >
                               Remove
@@ -1204,63 +1678,97 @@ export default function InvitationStudioPlatformPage() {
             </div>
 
             <div className="w-full max-w-[320px]">
-              {state.layoutStyle === "video-cinema" ? (
-                <VideoCinemaInvitation
-                  key={`cinema-${previewKey}-${state.videoCinema.themeId}`}
-                  data={state.data}
-                  config={state.videoCinema}
-                  compact
-                  enabledSections={enabledSections}
-                  dressCode={state.dressCode}
-                  galleryImages={state.galleryImages}
-                  contacts={state.contacts}
-                />
-              ) : state.layoutStyle === "luxury-mobile" ? (
-                <LuxuryMobileInvitation
-                  key={`lux-${previewKey}-${state.templateId}`}
-                  data={state.data}
-                  themeId={state.templateId}
-                  compact
-                  enabledSections={enabledSections}
-                  dressCode={state.dressCode}
-                  galleryImages={state.galleryImages}
-                  contacts={state.contacts}
-                />
-              ) : (
-                <NilameInvitation
-                  key={previewKey}
-                  data={state.data}
-                  compact
-                  enabledSections={enabledSections}
-                  dressCode={state.dressCode}
-                  galleryImages={state.galleryImages}
-                  contacts={state.contacts}
-                  entryType={state.entryType}
-                />
-              )}
+              {(() => {
+                const activePreviewGuest =
+                  state.guests.find((g) => g.id === previewGuestId) ?? state.guests[0];
+                const previewData = activePreviewGuest
+                  ? {
+                      ...state.data,
+                      guestName: activePreviewGuest.name,
+                      guestPhone: activePreviewGuest.phone,
+                      guestPartySize: activePreviewGuest.partySize,
+                      guestInviteType: activePreviewGuest.inviteType,
+                    }
+                  : state.data;
+
+                if (state.layoutStyle === "video-cinema") {
+                  return (
+                    <VideoCinemaInvitation
+                      key={`cinema-${previewKey}-${state.videoCinema.themeId}-${activePreviewGuest?.id ?? "none"}`}
+                      data={previewData}
+                      config={state.videoCinema}
+                      compact
+                      enabledSections={enabledSections}
+                      dressCode={state.dressCode}
+                      galleryImages={state.galleryImages}
+                      contacts={state.contacts}
+                    />
+                  );
+                }
+                if (state.layoutStyle === "luxury-mobile") {
+                  return (
+                    <LuxuryMobileInvitation
+                      key={`lux-${previewKey}-${state.templateId}-${activePreviewGuest?.id ?? "none"}`}
+                      data={previewData}
+                      themeId={state.templateId}
+                      compact
+                      enabledSections={enabledSections}
+                      dressCode={state.dressCode}
+                      galleryImages={state.galleryImages}
+                      contacts={state.contacts}
+                    />
+                  );
+                }
+                return (
+                  <NilameInvitation
+                    key={`${previewKey}-${activePreviewGuest?.id ?? "none"}`}
+                    data={previewData}
+                    compact
+                    enabledSections={enabledSections}
+                    dressCode={state.dressCode}
+                    galleryImages={state.galleryImages}
+                    contacts={state.contacts}
+                    entryType={state.entryType}
+                  />
+                );
+              })()}
             </div>
 
-            <a
-              href={buildPublishWhatsAppUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-5 flex w-full max-w-[320px] items-center justify-center gap-2 rounded-xl bg-[#ce2b59] px-6 py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#b02047]"
-            >
-              Publish &amp; Order via WhatsApp →
-            </a>
+            {isPaid ? (
+              <button
+                type="button"
+                onClick={() => setView("guests")}
+                className="mt-5 flex w-full max-w-[320px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-emerald-700"
+              >
+                Unlocked · Share with Unlimited Guests →
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setView("guests")}
+                className="mt-5 flex w-full max-w-[320px] items-center justify-center gap-2 rounded-xl bg-[#ce2b59] px-6 py-3 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition hover:bg-[#b02047]"
+              >
+                Pay {formatLkr(templateFeeMinor)} &amp; Unlock Guest Share →
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => {
                 if (typeof window !== "undefined") {
-                  void navigator.clipboard.writeText(`${window.location.origin}/i/demo`);
+                  const targetPath = isPaid ? `/i/${state.publishedSlug}` : "/i/demo";
+                  void navigator.clipboard.writeText(`${window.location.origin}${targetPath}`);
                   setCopiedLink(true);
                   setTimeout(() => setCopiedLink(false), 2000);
                 }
               }}
               className="mt-2.5 w-full max-w-[320px] rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
             >
-              {copiedLink ? "✓ Copied Invitation Link!" : "Copy Invitation Link (/i/demo)"}
+              {copiedLink
+                ? "✓ Copied Invitation Link!"
+                : isPaid
+                  ? `Copy Unique Link (/i/${state.publishedSlug})`
+                  : "Copy Preview Demo Link (/i/demo)"}
             </button>
           </div>
         </aside>

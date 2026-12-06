@@ -1,49 +1,51 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import {
-  type AdminEvent,
-  type AdminTier,
-  addEventTier,
-  deleteEventTier,
-  fetchAdminEvents,
-  updateEventTier,
-} from "@/lib/admin-api";
+import type { EventItem, Tier } from "@/data/events";
 import { formatLkr } from "@/lib/format";
-import { Button } from "@/components/Button";
-import { TextField } from "@/components/Field";
 import { AdminModal, ToastBanner } from "../AdminUi";
 
 export default function AdminCategoriesPage() {
-  const [events, setEvents] = useState<AdminEvent[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [eventFilter, setEventFilter] = useState("");
   const [query, setQuery] = useState("");
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
+    msg: "",
+    type: "success",
+  });
 
   // Add Modal
   const [showAdd, setShowAdd] = useState(false);
-  const [addEventId, setAddEventId] = useState("");
+  const [addEventSlug, setAddEventSlug] = useState("");
   const [addName, setAddName] = useState("");
-  const [addCode, setAddCode] = useState("");
-  const [addPrice, setAddPrice] = useState("");
-  const [addCap, setAddCap] = useState("");
+  const [addPriceLkr, setAddPriceLkr] = useState("");
+  const [addAvailable, setAddAvailable] = useState("");
   const [addMax, setAddMax] = useState("6");
 
   // Edit Modal
-  const [editing, setEditing] = useState<(AdminTier & { eventTitle: string }) | null>(null);
+  const [editing, setEditing] = useState<{ eventSlug: string; eventTitle: string; tier: Tier } | null>(
+    null,
+  );
   const [editName, setEditName] = useState("");
-  const [editPrice, setEditPrice] = useState("");
-  const [editCap, setEditCap] = useState("");
+  const [editPriceLkr, setEditPriceLkr] = useState("");
+  const [editAvailable, setEditAvailable] = useState("");
   const [editMax, setEditMax] = useState("");
 
   async function load() {
     setLoading(true);
     try {
-      const evts = await fetchAdminEvents();
-      setEvents(evts);
-      if (evts[0] && !addEventId) setAddEventId(evts[0].id);
+      const res = await fetch("/api/events/store", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load ticket categories.");
+      const data = (await res.json()) as { events: EventItem[] };
+      const list = data.events ?? [];
+      setEvents(list);
+      if (list[0] && !addEventSlug) setAddEventSlug(list[0].slug);
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to load categories.", type: "error" });
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to load categories.",
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -51,233 +53,309 @@ export default function AdminCategoriesPage() {
 
   useEffect(() => {
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const rows = events.flatMap((evt) =>
-    evt.tiers.map((t) => ({ ...t, eventTitle: evt.title, isPublished: evt.isPublished })),
-  );
-
-  const filtered = rows.filter((r) => {
-    if (eventFilter && r.eventId !== eventFilter) return false;
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      return (
-        r.name.toLowerCase().includes(q) ||
-        r.code.toLowerCase().includes(q) ||
-        r.eventTitle.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveEventTiers(eventSlug: string, nextTiers: Tier[], successMsg: string) {
     try {
-      await addEventTier(addEventId, {
-        name: addName,
-        code: addCode,
-        priceMinor: Math.round(Number(addPrice) * 100),
-        capacity: Number(addCap),
-        perOrderMax: Number(addMax),
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_event_tiers", eventSlug, tiers: nextTiers }),
       });
-      setShowAdd(false);
-      setAddName("");
-      setAddCode("");
-      setAddPrice("");
-      setAddCap("");
-      setToast({ msg: "Ticket category added. It is now live on the event.", type: "success" });
-      await load();
+      const payload = (await res.json()) as { ok?: boolean; events?: EventItem[]; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Failed to update ticket categories");
+      }
+      if (payload.events) setEvents(payload.events);
+      setToast({ msg: successMsg, type: "success" });
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to add category.", type: "error" });
+      setToast({ msg: err instanceof Error ? err.message : "Update failed", type: "error" });
     }
   }
 
-  function openEdit(t: AdminTier & { eventTitle: string }) {
-    setEditing(t);
-    setEditName(t.name);
-    setEditPrice(String(t.priceMinor / 100));
-    setEditCap(String(t.capacity));
-    setEditMax(String(t.perOrderMax));
+  async function handleAddTier(e: React.FormEvent) {
+    e.preventDefault();
+    const ev = events.find((x) => x.slug === addEventSlug);
+    if (!ev) return;
+    const newTier: Tier = {
+      id: `${ev.slug}-${Date.now()}`,
+      name: addName.trim(),
+      priceMinor: Math.max(0, Math.round(Number(addPriceLkr || 0) * 100)),
+      available: Math.max(0, Math.floor(Number(addAvailable || 0))),
+      perOrderMax: Math.max(1, Math.floor(Number(addMax || 6))),
+    };
+    await saveEventTiers(ev.slug, [...ev.tiers, newTier], `Added tier "${newTier.name}" to ${ev.title}.`);
+    setShowAdd(false);
+    setAddName("");
+    setAddPriceLkr("");
+    setAddAvailable("");
   }
 
-  async function handleEdit(e: React.FormEvent) {
+  async function handleEditTier(e: React.FormEvent) {
     e.preventDefault();
     if (!editing) return;
-    try {
-      await updateEventTier(editing.id, {
-        name: editName,
-        priceMinor: Math.round(Number(editPrice) * 100),
-        capacity: Number(editCap),
-        perOrderMax: Number(editMax),
-      });
-      setEditing(null);
-      setToast({ msg: "Ticket category updated. Prices & availability synced to User UI.", type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to update category.", type: "error" });
-    }
+    const ev = events.find((x) => x.slug === editing.eventSlug);
+    if (!ev) return;
+    const nextTiers = ev.tiers.map((t) =>
+      t.id === editing.tier.id
+        ? {
+            ...t,
+            name: editName.trim(),
+            priceMinor: Math.max(0, Math.round(Number(editPriceLkr || 0) * 100)),
+            available: Math.max(0, Math.floor(Number(editAvailable || 0))),
+            perOrderMax: Math.max(1, Math.floor(Number(editMax || 6))),
+          }
+        : t,
+    );
+    await saveEventTiers(ev.slug, nextTiers, `Updated tier "${editName}" on ${ev.title}.`);
+    setEditing(null);
   }
 
-  async function handleDelete(t: AdminTier & { eventTitle: string }) {
-    if (!confirm(`Delete category "${t.name}" from "${t.eventTitle}"?`)) return;
-    try {
-      await deleteEventTier(t.id);
-      setToast({ msg: `Deleted "${t.name}".`, type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Cannot delete category.", type: "error" });
+  const flatRows: Array<{ event: EventItem; tier: Tier }> = [];
+  for (const ev of events) {
+    if (eventFilter && ev.slug !== eventFilter) continue;
+    for (const tier of ev.tiers) {
+      if (query.trim()) {
+        const q = query.toLowerCase();
+        if (!tier.name.toLowerCase().includes(q) && !ev.title.toLowerCase().includes(q)) continue;
+      }
+      flatRows.push({ event: ev, tier });
     }
   }
 
   return (
-    <div className="space-y-6 max-w-7xl">
-      <ToastBanner message={toast.msg} type={toast.type} onDismiss={() => setToast({ msg: "", type: "success" })} />
-
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-sm border border-line bg-paper p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search category or code…"
-            className="w-60 rounded-sm border border-line bg-ivory px-3 py-2 text-sm focus:border-accent focus:outline-none"
-          />
-          <select
-            value={eventFilter}
-            onChange={(e) => setEventFilter(e.target.value)}
-            className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm"
-            aria-label="Filter by event"
-          >
-            <option value="">All Events</option>
-            {events.map((e) => (
-              <option key={e.id} value={e.id}>{e.title}</option>
-            ))}
-          </select>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900">Ticket Categories</h1>
+          <p className="text-sm text-slate-500">
+            Manage ticket tiers, LKR pricing, and remaining seat allocations across all events.
+          </p>
         </div>
-        <Button onClick={() => setShowAdd(true)}>+ Add Ticket Category</Button>
+        <button
+          type="button"
+          onClick={() => setShowAdd(true)}
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+        >
+          + Add Ticket Tier
+        </button>
       </div>
 
-      <div className="rounded-sm border border-line bg-paper overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-line bg-sage-soft/60 text-xs font-medium uppercase text-muted">
-            <tr>
-              <th className="p-4">Category</th>
-              <th className="p-4">Event</th>
-              <th className="p-4">Price</th>
-              <th className="p-4">Sold / Capacity</th>
-              <th className="p-4">Remaining</th>
-              <th className="p-4">Order Limit</th>
-              <th className="p-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {!loading &&
-              filtered.map((t) => {
-                const sold = t.capacity - t.available;
-                return (
-                  <tr key={t.id} className="hover:bg-ivory/50">
-                    <td className="p-4">
-                      <p className="font-medium text-forest">{t.name}</p>
-                      <p className="font-mono text-xs text-muted">{t.code}</p>
-                    </td>
-                    <td className="p-4 text-muted">{t.eventTitle}</td>
-                    <td className="p-4 font-semibold text-forest">{formatLkr(t.priceMinor)}</td>
-                    <td className="p-4 font-mono text-xs">{sold} / {t.capacity}</td>
-                    <td className="p-4">
-                      <span className={`font-mono text-xs font-semibold ${t.available === 0 ? "text-danger" : "text-emerald-700"}`}>
-                        {t.available === 0 ? "SOLD OUT" : `${t.available} left`}
-                      </span>
-                    </td>
-                    <td className="p-4 text-xs text-muted">Max {t.perOrderMax} / order</td>
-                    <td className="p-4 text-right space-x-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(t)}
-                        className="text-xs font-medium text-accent hover:underline"
-                      >
-                        Edit
-                      </button>
-                      {sold === 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(t)}
-                          className="text-xs text-danger hover:underline"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            {!loading && filtered.length === 0 && (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-muted">No ticket categories found.</td>
-              </tr>
-            )}
-            {loading && (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-muted">Loading ticket categories…</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <ToastBanner
+        message={toast.msg}
+        type={toast.type}
+        onDismiss={() => setToast({ msg: "", type: "success" })}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search tier or event..."
+          className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+        />
+        <select
+          value={eventFilter}
+          onChange={(e) => setEventFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+        >
+          <option value="">All Events</option>
+          {events.map((ev) => (
+            <option key={ev.slug} value={ev.slug}>
+              {ev.title}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Add Category Modal */}
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Loading ticket categories...
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Tier Name</th>
+                <th className="px-4 py-3">Price</th>
+                <th className="px-4 py-3">Remaining</th>
+                <th className="px-4 py-3">Max / Order</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {flatRows.map(({ event, tier }) => (
+                <tr key={`${event.slug}-${tier.id}`} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-medium text-slate-800">{event.title}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900">{tier.name}</td>
+                  <td className="px-4 py-3">{formatLkr(tier.priceMinor)}</td>
+                  <td className="px-4 py-3 font-bold text-emerald-700">{tier.available}</td>
+                  <td className="px-4 py-3 text-slate-600">{tier.perOrderMax}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing({ eventSlug: event.slug, eventTitle: event.title, tier });
+                        setEditName(tier.name);
+                        setEditPriceLkr(String(tier.priceMinor / 100));
+                        setEditAvailable(String(tier.available));
+                        setEditMax(String(tier.perOrderMax));
+                      }}
+                      className="rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {showAdd && (
-        <AdminModal title="Add Ticket Category" onClose={() => setShowAdd(false)}>
-          <form onSubmit={handleAdd} className="space-y-4">
+        <AdminModal title="Add Ticket Tier" onClose={() => setShowAdd(false)}>
+          <form onSubmit={handleAddTier} className="space-y-3 text-xs">
             <div>
-              <label className="block text-sm font-medium text-forest">Event</label>
+              <label className="block font-semibold text-slate-700 mb-1">Event</label>
               <select
-                value={addEventId}
-                onChange={(e) => setAddEventId(e.target.value)}
-                className="mt-2 block w-full border border-line bg-ivory px-3 py-3 text-sm"
-                required
+                value={addEventSlug}
+                onChange={(e) => setAddEventSlug(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
               >
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>{e.title}</option>
+                {events.map((ev) => (
+                  <option key={ev.slug} value={ev.slug}>
+                    {ev.title}
+                  </option>
                 ))}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <TextField label="Category Name" name="name" value={addName} placeholder="e.g. VIP Table" onChange={(e) => setAddName(e.target.value)} required />
-              <TextField label="Code" name="code" value={addCode} placeholder="e.g. VIP" onChange={(e) => setAddCode(e.target.value)} required />
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tier Name *</label>
+              <input
+                required
+                value={addName}
+                onChange={(e) => setAddName(e.target.value)}
+                placeholder="VIP Front Row"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <TextField label="Price (LKR)" name="price" type="number" min="1" value={addPrice} onChange={(e) => setAddPrice(e.target.value)} required />
-              <TextField label="Quantity" name="cap" type="number" min="1" value={addCap} onChange={(e) => setAddCap(e.target.value)} required />
-              <TextField label="Max / Order" name="max" type="number" min="1" max="50" value={addMax} onChange={(e) => setAddMax(e.target.value)} required />
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Price (LKR) *</label>
+                <input
+                  required
+                  type="number"
+                  value={addPriceLkr}
+                  onChange={(e) => setAddPriceLkr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Remaining *</label>
+                <input
+                  required
+                  type="number"
+                  value={addAvailable}
+                  onChange={(e) => setAddAvailable(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Max/Order</label>
+                <input
+                  required
+                  type="number"
+                  value={addMax}
+                  onChange={(e) => setAddMax(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
             </div>
-            <div className="flex justify-end gap-3 border-t border-line pt-4">
-              <Button type="button" variant="secondary" onClick={() => setShowAdd(false)}>Cancel</Button>
-              <Button type="submit">Add Category</Button>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="rounded-lg border border-slate-200 px-3 py-2"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white"
+              >
+                Save Tier
+              </button>
             </div>
           </form>
         </AdminModal>
       )}
 
-      {/* Edit Category Modal */}
       {editing && (
-        <AdminModal title={`Edit Category · ${editing.name}`} onClose={() => setEditing(null)}>
-          <form onSubmit={handleEdit} className="space-y-4">
-            <p className="text-xs text-muted">
-              Event: <span className="font-medium text-forest">{editing.eventTitle}</span> · Code:{" "}
-              <span className="font-mono">{editing.code}</span>
-            </p>
-            <TextField label="Category Name" name="editName" value={editName} onChange={(e) => setEditName(e.target.value)} required />
-            <div className="grid grid-cols-3 gap-3">
-              <TextField label="Price (LKR)" name="editPrice" type="number" min="1" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} required />
-              <TextField label="Total Capacity" name="editCap" type="number" min={editing.capacity - editing.available} value={editCap} onChange={(e) => setEditCap(e.target.value)} required />
-              <TextField label="Max / Order" name="editMax" type="number" min="1" max="50" value={editMax} onChange={(e) => setEditMax(e.target.value)} required />
+        <AdminModal
+          title={`Edit ${editing.tier.name} (${editing.eventTitle})`}
+          onClose={() => setEditing(null)}
+        >
+          <form onSubmit={handleEditTier} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tier Name *</label>
+              <input
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
             </div>
-            <p className="text-xs text-muted">
-              Already sold/held: {editing.capacity - editing.available}. Remaining availability will update automatically.
-            </p>
-            <div className="flex justify-end gap-3 border-t border-line pt-4">
-              <Button type="button" variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
-              <Button type="submit">Save Category</Button>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Price (LKR)</label>
+                <input
+                  required
+                  type="number"
+                  value={editPriceLkr}
+                  onChange={(e) => setEditPriceLkr(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Remaining</label>
+                <input
+                  required
+                  type="number"
+                  value={editAvailable}
+                  onChange={(e) => setEditAvailable(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Max/Order</label>
+                <input
+                  required
+                  type="number"
+                  value={editMax}
+                  onChange={(e) => setEditMax(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-lg border border-slate-200 px-3 py-2"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white"
+              >
+                Update Tier
+              </button>
             </div>
           </form>
         </AdminModal>

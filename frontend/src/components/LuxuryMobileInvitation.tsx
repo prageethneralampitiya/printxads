@@ -163,11 +163,16 @@ export function LuxuryMobileInvitation({
   const [countdown, setCountdown] = useState({ d: "00", h: "00", m: "00", s: "00" });
 
   // RSVP state
-  const [rsvpName, setRsvpName] = useState("");
+  const [rsvpName, setRsvpName] = useState(data.guestName ?? "");
   const [countryCode, setCountryCode] = useState("LK +94");
-  const [rsvpPhone, setRsvpPhone] = useState("");
+  const [rsvpPhone, setRsvpPhone] = useState(data.guestPhone ?? "");
   const [attending, setAttending] = useState<"yes" | "no">("yes");
-  const [guestCount, setGuestCount] = useState(1);
+  const [guestCount, setGuestCount] = useState(data.guestPartySize ?? 1);
+  useEffect(() => {
+    if (data.guestName !== undefined) setRsvpName(data.guestName);
+    if (data.guestPhone !== undefined) setRsvpPhone(data.guestPhone);
+    if (data.guestPartySize !== undefined) setGuestCount(data.guestPartySize);
+  }, [data.guestName, data.guestPhone, data.guestPartySize]);
   const [rsvpSending, setRsvpSending] = useState(false);
   const [rsvpDone, setRsvpDone] = useState(false);
 

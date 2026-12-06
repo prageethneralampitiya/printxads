@@ -267,10 +267,16 @@ function StandardVideoCinemaInvitation({
   const [storyChapter, setStoryChapter] = useState(0);
 
   // RSVP state
-  const [rsvpName, setRsvpName] = useState(mergedConfig.guestGreeting.replace(/^Dear\s+/i, ""));
+  const [rsvpName, setRsvpName] = useState(
+    data.guestName || mergedConfig.guestGreeting.replace(/^Dear\s+/i, ""),
+  );
   const [rsvpAttending, setRsvpAttending] = useState<"yes" | "no">("yes");
-  const [rsvpGuests, setRsvpGuests] = useState(2);
+  const [rsvpGuests, setRsvpGuests] = useState(data.guestPartySize ?? 2);
   const [rsvpSent, setRsvpSent] = useState(false);
+  useEffect(() => {
+    if (data.guestName) setRsvpName(data.guestName);
+    if (data.guestPartySize !== undefined) setRsvpGuests(data.guestPartySize);
+  }, [data.guestName, data.guestPartySize]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const openingVideoRef = useRef<HTMLVideoElement | null>(null);

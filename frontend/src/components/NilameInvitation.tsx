@@ -31,6 +31,10 @@ export interface NilameInviteData {
   goldColor?: string;
   leftCharImg?: string;
   rightCharImg?: string;
+  guestName?: string;
+  guestPhone?: string;
+  guestPartySize?: number;
+  guestInviteType?: "SINGLE" | "COUPLE" | "FAMILY";
   onRsvpSubmit?: (name: string, contact: string) => Promise<void> | void;
 }
 
@@ -148,8 +152,12 @@ export function NilameInvitation({
   const [sliderVal, setSliderVal] = useState(0);
   const [cloudPhase, setCloudPhase] = useState<"idle" | "expand" | "clear">("idle");
   const [opened, setOpened] = useState(false);
-  const [rsvpName, setRsvpName] = useState("");
-  const [rsvpContact, setRsvpContact] = useState("");
+  const [rsvpName, setRsvpName] = useState(data.guestName ?? "");
+  const [rsvpContact, setRsvpContact] = useState(data.guestPhone ?? "");
+  useEffect(() => {
+    if (data.guestName !== undefined) setRsvpName(data.guestName);
+    if (data.guestPhone !== undefined) setRsvpContact(data.guestPhone);
+  }, [data.guestName, data.guestPhone]);
   const [rsvpSending, setRsvpSending] = useState(false);
   const [rsvpDone, setRsvpDone] = useState(false);
   const [countdown, setCountdown] = useState({ d: "00", h: "00", m: "00", s: "00" });

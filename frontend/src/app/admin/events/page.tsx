@@ -1,493 +1,871 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import {
-  type AdminEvent,
-  type Organizer,
-  createAdminEvent,
-  fetchAdminEvents,
-  fetchOrganizers,
-  togglePublishEvent,
-  updateAdminEvent,
-} from "@/lib/admin-api";
-import { formatDate, formatLkr } from "@/lib/format";
-import { Button } from "@/components/Button";
-import { TextField } from "@/components/Field";
-import { AdminModal, StatusBadge, ToastBanner } from "../AdminUi";
+import type { EventItem, Tier } from "@/data/events";
+import type { EventBooking } from "@/lib/events-r2";
+import { buildWhatsAppConfirmUrl } from "@/lib/events-r2";
+import { formatLkr } from "@/lib/format";
+import { uploadMediaFile } from "@/lib/storage-client";
 
-function EventsContent() {
-  const searchParams = useSearchParams();
-  const [events, setEvents] = useState<AdminEvent[]>([]);
-  const [organizers, setOrganizers] = useState<Organizer[]>([]);
+type BookingFilter = "ALL" | "PENDING" | "CONFIRMED" | "REJECTED";
+
+export default function AdminEventsPage() {
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState<string>("");
 
-  // Filters & sorting
+  const [tab, setTab] = useState<"PAYMENTS" | "EVENTS">("PAYMENTS");
+  const [bookingFilter, setBookingFilter] = useState<BookingFilter>("PENDING");
+  const [eventSlugFilter, setEventSlugFilter] = useState<string>("ALL");
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "PUBLISHED" | "DRAFT">("ALL");
-  const [sortBy, setSortBy] = useState<"DATE" | "TITLE" | "SOLD">("DATE");
+  const [actionBusyId, setActionBusyId] = useState<string>("");
 
-  // Modals
-  const [showCreate, setShowCreate] = useState(searchParams.get("new") === "1");
-  const [editing, setEditing] = useState<AdminEvent | null>(null);
-  const [viewing, setViewing] = useState<AdminEvent | null>(null);
-
-  // Create form
+  // Create / Edit Event modal
+  const [showCreate, setShowCreate] = useState(false);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [cTitle, setCTitle] = useState("");
   const [cSlug, setCSlug] = useState("");
-  const [cOrgId, setCOrgId] = useState("");
-  const [cStartsAt, setCStartsAt] = useState("");
+  const [cOrganizer, setCOrganizer] = useState("PRINT X ADS.LK");
+  const [cDate, setCDate] = useState("2026-12-28T19:00");
   const [cVenue, setCVenue] = useState("");
-  const [cCity, setCCity] = useState("");
+  const [cCity, setCCity] = useState("Colombo");
   const [cSummary, setCSummary] = useState("");
-  const [cApproval, setCApproval] = useState<"AUTOMATIC" | "MANUAL" | "HYBRID">("AUTOMATIC");
-  const [cPublish, setCPublish] = useState(false);
-  const [cTierName, setCTierName] = useState("General Admission");
-  const [cTierCode, setCTierCode] = useState("GA");
-  const [cTierPrice, setCTierPrice] = useState("2500");
-  const [cTierCap, setCTierCap] = useState("100");
+  const [cImageUrl, setCImageUrl] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [cardImageBusySlug, setCardImageBusySlug] = useState("");
+  const [cTiers, setCTiers] = useState<
+    Array<{ id?: string; name: string; priceLkr: string; available: string; perOrderMax: string }>
+  >([
+    { name: "General Admission", priceLkr: "2500", available: "100", perOrderMax: "8" },
+    { name: "VIP Pass", priceLkr: "6000", available: "30", perOrderMax: "6" },
+  ]);
+  const [creating, setCreating] = useState(false);
 
-  // Edit form
-  const [eTitle, setETitle] = useState("");
-  const [eStartsAt, setEStartsAt] = useState("");
-  const [eVenue, setEVenue] = useState("");
-  const [eCity, setECity] = useState("");
-  const [eSummary, setESummary] = useState("");
-  const [eApproval, setEApproval] = useState<"AUTOMATIC" | "MANUAL" | "HYBRID">("AUTOMATIC");
-  const [ePublished, setEPublished] = useState(false);
+  function toLocalDateTimeInput(iso: string): string {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "2026-12-28T19:00";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
 
-  async function load() {
+  function openCreateModal() {
+    setEditingSlug(null);
+    setCTitle("");
+    setCSlug("");
+    setCOrganizer("PRINT X ADS.LK");
+    setCDate("2026-12-28T19:00");
+    setCVenue("");
+    setCCity("Colombo");
+    setCSummary("");
+    setCImageUrl("");
+    setCTiers([
+      { name: "General Admission", priceLkr: "2500", available: "100", perOrderMax: "8" },
+      { name: "VIP Pass", priceLkr: "6000", available: "30", perOrderMax: "6" },
+    ]);
+    setShowCreate(true);
+  }
+
+  function openEditModal(ev: EventItem) {
+    setEditingSlug(ev.slug);
+    setCTitle(ev.title);
+    setCSlug(ev.slug);
+    setCOrganizer(ev.organizer);
+    setCDate(toLocalDateTimeInput(ev.date));
+    setCVenue(ev.venue);
+    setCCity(ev.city);
+    setCSummary(ev.summary);
+    setCImageUrl(ev.imageUrl ?? "");
+    setCTiers(
+      ev.tiers.map((t) => ({
+        id: t.id,
+        name: t.name,
+        priceLkr: String(t.priceMinor / 100),
+        available: String(t.available),
+        perOrderMax: String(t.perOrderMax),
+      })),
+    );
+    setShowCreate(true);
+  }
+
+  async function loadAll() {
     setLoading(true);
     try {
-      const [evts, orgs] = await Promise.all([fetchAdminEvents(), fetchOrganizers().catch(() => [])]);
-      setEvents(evts);
-      setOrganizers(orgs);
-      if (orgs[0] && !cOrgId) setCOrgId(orgs[0].id);
+      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load event store");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to load events.", type: "error" });
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to load events and bookings.",
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
+    void loadAll();
   }, []);
 
-  useEffect(() => {
-    if (searchParams.get("new") === "1") setShowCreate(true);
-  }, [searchParams]);
-
-  function openEdit(evt: AdminEvent) {
-    setEditing(evt);
-    setETitle(evt.title);
-    // Format ISO to datetime-local value (YYYY-MM-DDTHH:mm)
-    const d = new Date(evt.startsAt);
-    const localIso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    setEStartsAt(localIso);
-    setEVenue(evt.venue);
-    setECity(evt.city);
-    setESummary(evt.summary);
-    setEApproval(evt.approvalMode);
-    setEPublished(evt.isPublished);
+  async function handleQuickImageChange(ev: EventItem, file: File) {
+    setCardImageBusySlug(ev.slug);
+    try {
+      const uploaded = await uploadMediaFile(file, "events");
+      const updatedEvent: EventItem = { ...ev, imageUrl: uploaded.url };
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_event", event: updatedEvent }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; events?: EventItem[]; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Could not update event image");
+      }
+      if (payload.events) setEvents(payload.events);
+      setToast({ msg: `Cover image updated for "${ev.title}"!`, type: "success" });
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to update event image.",
+        type: "error",
+      });
+    } finally {
+      setCardImageBusySlug("");
+    }
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault();
+    const slug =
+      editingSlug ??
+      (cSlug || cTitle)
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+    if (!slug || !cTitle.trim()) {
+      setToast({ msg: "Event title is required.", type: "error" });
+      return;
+    }
+
+    const tiers: Tier[] = cTiers
+      .filter((t) => t.name.trim())
+      .map((t, idx) => ({
+        id: t.id || `${slug}-tier-${idx + 1}`,
+        name: t.name.trim(),
+        priceMinor: Math.max(0, Math.round(Number(t.priceLkr || 0) * 100)),
+        available: Math.max(0, Math.floor(Number(t.available || 0))),
+        perOrderMax: Math.max(1, Math.floor(Number(t.perOrderMax || 8))),
+      }));
+
+    if (tiers.length === 0) {
+      setToast({ msg: "Add at least one ticket tier.", type: "error" });
+      return;
+    }
+
+    const newEvent: EventItem = {
+      slug,
+      title: cTitle.trim(),
+      organizer: cOrganizer.trim() || "PRINT X ADS.LK",
+      date: new Date(cDate).toISOString(),
+      venue: cVenue.trim() || "TBA",
+      city: cCity.trim() || "Colombo",
+      summary: cSummary.trim() || "Live event booking powered by PRINT X ADS.LK.",
+      imageUrl: cImageUrl.trim() || undefined,
+      tiers,
+    };
+
+    setCreating(true);
     try {
-      await createAdminEvent({
-        title: cTitle,
-        slug: (cSlug || cTitle).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
-        organizerId: cOrgId || (organizers[0]?.id ?? ""),
-        startsAt: new Date(cStartsAt).toISOString(),
-        venue: cVenue,
-        city: cCity,
-        summary: cSummary,
-        approvalMode: cApproval,
-        isPublished: cPublish,
-        tiers: [
-          {
-            name: cTierName,
-            code: cTierCode,
-            priceMinor: Math.round(Number(cTierPrice) * 100),
-            capacity: Number(cTierCap),
-            perOrderMax: 10,
-          },
-        ],
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_event", event: newEvent }),
       });
+      const payload = (await res.json()) as { ok?: boolean; events?: EventItem[]; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Could not create event");
+      }
+      if (payload.events) setEvents(payload.events);
+      const wasEditing = Boolean(editingSlug);
       setShowCreate(false);
+      setEditingSlug(null);
       setCTitle("");
       setCSlug("");
       setCVenue("");
-      setCCity("");
       setCSummary("");
-      setToast({ msg: "Event created successfully.", type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to create event.", type: "error" });
-    }
-  }
-
-  async function handleEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editing) return;
-    try {
-      await updateAdminEvent(editing.id, {
-        title: eTitle,
-        startsAt: new Date(eStartsAt).toISOString(),
-        venue: eVenue,
-        city: eCity,
-        summary: eSummary,
-        approvalMode: eApproval,
-        isPublished: ePublished,
-      });
-      setEditing(null);
-      setToast({ msg: "Event updated. User UI now reflects the latest details.", type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to update event.", type: "error" });
-    }
-  }
-
-  async function handleTogglePublish(evt: AdminEvent) {
-    try {
-      await togglePublishEvent(evt.id, !evt.isPublished);
+      setCImageUrl("");
       setToast({
-        msg: `"${evt.title}" is now ${evt.isPublished ? "unpublished (hidden from User UI)" : "published (live in User UI)"}.`,
+        msg: wasEditing
+          ? `Event "${newEvent.title}" updated!`
+          : `Event "${newEvent.title}" created and published live!`,
         type: "success",
       });
-      await load();
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Action failed.", type: "error" });
+      setToast({ msg: err instanceof Error ? err.message : "Failed to create event.", type: "error" });
+    } finally {
+      setCreating(false);
     }
   }
 
-  const filtered = events
-    .filter((evt) => {
-      if (statusFilter === "PUBLISHED" && !evt.isPublished) return false;
-      if (statusFilter === "DRAFT" && evt.isPublished) return false;
-      if (query.trim()) {
-        const q = query.toLowerCase();
-        return (
-          evt.title.toLowerCase().includes(q) ||
-          evt.slug.toLowerCase().includes(q) ||
-          evt.venue.toLowerCase().includes(q) ||
-          evt.city.toLowerCase().includes(q) ||
-          evt.organizer.name.toLowerCase().includes(q)
-        );
+  async function handleConfirmBooking(booking: EventBooking) {
+    setActionBusyId(booking.id);
+    setLastWhatsappUrl("");
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        booking?: EventBooking;
+        whatsappUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.booking) {
+        throw new Error(payload.error || "Confirmation failed");
       }
-      return true;
-    })
-    .sort((a, b) => {
-      if (sortBy === "TITLE") return a.title.localeCompare(b.title);
-      if (sortBy === "SOLD") {
-        const soldA = a.tiers.reduce((s, t) => s + (t.capacity - t.available), 0);
-        const soldB = b.tiers.reduce((s, t) => s + (t.capacity - t.available), 0);
-        return soldB - soldA;
+
+      const waUrl = payload.whatsappUrl || buildWhatsAppConfirmUrl(payload.booking);
+      setLastWhatsappUrl(waUrl);
+      setToast({
+        msg: `Confirmed ${payload.booking.id} (${payload.booking.ticketIds.join(", ")}). Confirmation email sent & WhatsApp opened.`,
+        type: "success",
+      });
+
+      // Automatically open WhatsApp link to registered phone with buyer name & unique Ticket ID(s)
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+      await loadAll();
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : "Failed to confirm booking.", type: "error" });
+    } finally {
+      setActionBusyId("");
+    }
+  }
+
+  async function handleRejectBooking(booking: EventBooking) {
+    setActionBusyId(booking.id);
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Rejection failed");
       }
-      return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
-    });
+      setToast({
+        msg: `Booking ${booking.id} rejected and remaining tickets restored atomically.`,
+        type: "success",
+      });
+      await loadAll();
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : "Failed to reject booking.", type: "error" });
+    } finally {
+      setActionBusyId("");
+    }
+  }
+
+  const pendingCount = bookings.filter(
+    (b) => b.status === "WAITING_CONFIRMATION" || b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM",
+  ).length;
+
+  const filteredBookings = bookings.filter((b) => {
+    if (bookingFilter === "PENDING") {
+      if (b.status !== "WAITING_CONFIRMATION" && b.status !== "PAYMENT_RECEIVED_PENDING_CONFIRM") {
+        return false;
+      }
+    } else if (bookingFilter === "CONFIRMED" && b.status !== "CONFIRMED") {
+      return false;
+    } else if (bookingFilter === "REJECTED" && b.status !== "REJECTED") {
+      return false;
+    }
+    if (eventSlugFilter !== "ALL" && b.eventSlug !== eventSlugFilter) return false;
+    if (query.trim()) {
+      const q = query.toLowerCase();
+      return (
+        b.id.toLowerCase().includes(q) ||
+        b.buyerName.toLowerCase().includes(q) ||
+        b.buyerEmail.toLowerCase().includes(q) ||
+        b.buyerPhone.toLowerCase().includes(q) ||
+        b.eventTitle.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
   return (
-    <div className="space-y-6 max-w-7xl">
-      <ToastBanner message={toast.msg} type={toast.type} onDismiss={() => setToast({ msg: "", type: "success" })} />
-
-      {/* Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-sm border border-line bg-paper p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search events, venue, city…"
-            className="w-64 rounded-sm border border-line bg-ivory px-3 py-2 text-sm focus:border-accent focus:outline-none"
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "ALL" | "PUBLISHED" | "DRAFT")}
-            className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm"
-            aria-label="Filter by status"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="PUBLISHED">Published</option>
-            <option value="DRAFT">Draft / Unpublished</option>
-          </select>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "DATE" | "TITLE" | "SOLD")}
-            className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm"
-            aria-label="Sort events"
-          >
-            <option value="DATE">Sort by Date</option>
-            <option value="TITLE">Sort by Title</option>
-            <option value="SOLD">Sort by Tickets Sold</option>
-          </select>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Events &amp; Ticket Payment Confirmations
+          </h1>
+          <p className="text-sm text-slate-500">
+            Create live events, verify bank receipts / card payments, issue Unique Ticket IDs, and auto-open WhatsApp.
+          </p>
         </div>
-        <Button onClick={() => setShowCreate(true)}>+ Create Event</Button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            + Create New Event
+          </button>
+        </div>
       </div>
 
-      {/* Events Table */}
-      <div className="rounded-sm border border-line bg-paper overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-line bg-sage-soft/60 text-xs font-medium uppercase text-muted">
-            <tr>
-              <th className="p-4">Event</th>
-              <th className="p-4">Organizer</th>
-              <th className="p-4">Date & Venue</th>
-              <th className="p-4">Ticket Inventory</th>
-              <th className="p-4">Status</th>
-              <th className="p-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {!loading &&
-              filtered.map((evt) => {
-                const cap = evt.tiers.reduce((s, t) => s + t.capacity, 0);
-                const avail = evt.tiers.reduce((s, t) => s + t.available, 0);
-                const sold = cap - avail;
+      {toast && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+            toast.type === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-red-200 bg-red-50 text-red-800"
+          }`}
+        >
+          <span>{toast.msg}</span>
+          <div className="flex items-center gap-2">
+            {lastWhatsappUrl && (
+              <a
+                href={lastWhatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Open WhatsApp Message
+              </a>
+            )}
+            <button type="button" onClick={() => setToast(null)} className="text-xs underline">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setTab("PAYMENTS")}
+          className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+            tab === "PAYMENTS"
+              ? "border-slate-900 text-slate-900"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          Confirm Payments ({pendingCount} pending)
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("EVENTS")}
+          className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+            tab === "EVENTS"
+              ? "border-slate-900 text-slate-900"
+              : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          All Events ({events.length})
+        </button>
+      </div>
+
+      {tab === "PAYMENTS" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {(["PENDING", "CONFIRMED", "REJECTED", "ALL"] as BookingFilter[]).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setBookingFilter(f)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  bookingFilter === f
+                    ? "bg-slate-900 text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {f === "PENDING" ? `Pending (${pendingCount})` : f}
+              </button>
+            ))}
+
+            <select
+              value={eventSlugFilter}
+              onChange={(e) => setEventSlugFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700"
+            >
+              <option value="ALL">All Events</option>
+              {events.map((ev) => (
+                <option key={ev.slug} value={ev.slug}>
+                  {ev.title}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search ref, buyer name, phone, email..."
+              className="min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+            />
+          </div>
+
+          {loading ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Loading bookings...
+            </div>
+          ) : filteredBookings.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              No event bookings match this filter.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredBookings.map((b) => {
+                const isPending =
+                  b.status === "WAITING_CONFIRMATION" || b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM";
+                const busy = actionBusyId === b.id;
+                const waUrl = b.status === "CONFIRMED" ? buildWhatsAppConfirmUrl(b) : "";
                 return (
-                  <tr key={evt.id} className="hover:bg-ivory/50">
-                    <td className="p-4">
-                      <p className="font-medium text-forest">{evt.title}</p>
-                      <p className="font-mono text-xs text-muted">/{evt.slug}</p>
-                    </td>
-                    <td className="p-4 text-muted">{evt.organizer.name}</td>
-                    <td className="p-4">
-                      <div className="text-forest">{formatDate(evt.startsAt)}</div>
-                      <div className="text-xs text-muted">
-                        {evt.venue}, {evt.city}
+                  <div
+                    key={b.id}
+                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-slate-900">{b.id}</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              b.status === "CONFIRMED"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : b.status === "REJECTED"
+                                  ? "bg-red-100 text-red-700"
+                                  : b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM"
+                                    ? "bg-sky-100 text-sky-800"
+                                    : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM"
+                              ? "Card Money Received · Pending Check"
+                              : b.status === "WAITING_CONFIRMATION"
+                                ? "Bank Transfer · Waiting Confirm"
+                                : b.status}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            {new Date(b.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm font-semibold text-slate-800">{b.eventTitle}</p>
+                        <p className="text-xs text-slate-600">
+                          Buyer: <strong>{b.buyerName}</strong> · {b.buyerPhone} · {b.buyerEmail}
+                        </p>
                       </div>
-                    </td>
-                    <td className="p-4">
-                      <div className="font-mono text-xs text-forest">
-                        {sold} sold · {avail} left
+
+                      <div className="text-right">
+                        <p className="text-base font-bold text-slate-900">{formatLkr(b.totalMinor)}</p>
+                        <p className="text-xs text-slate-500">
+                          {b.paymentMethod === "CARD_SANDBOX" ? "Card Payment" : "Bank Transfer"}
+                        </p>
                       </div>
-                      <div className="text-xs text-muted">{evt.tiers.length} categories</div>
-                    </td>
-                    <td className="p-4">
-                      <StatusBadge status={evt.isPublished ? "PUBLISHED" : "DRAFT"} />
-                    </td>
-                    <td className="p-4 text-right space-x-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setViewing(evt)}
-                        className="text-xs font-medium text-forest hover:underline"
-                      >
-                        Details
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(evt)}
-                        className="text-xs font-medium text-accent hover:underline"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePublish(evt)}
-                        className="text-xs text-muted hover:text-forest underline"
-                      >
-                        {evt.isPublished ? "Unpublish" : "Publish"}
-                      </button>
-                      {evt.isPublished && (
-                        <Link
-                          href={`/events/${evt.slug}`}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                      {b.lines.map((l) => (
+                        <span key={l.tierId} className="rounded bg-slate-100 px-2 py-1 font-medium">
+                          {l.tierName} × {l.qty} ({formatLkr(l.lineTotalMinor)})
+                        </span>
+                      ))}
+                    </div>
+
+                    {b.receiptUrl && (
+                      <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                        <span className="font-semibold text-slate-700">Bank Receipt: </span>
+                        <a
+                          href={b.receiptUrl}
                           target="_blank"
-                          className="text-xs text-muted hover:text-forest"
+                          rel="noreferrer"
+                          className="text-sky-700 underline break-all"
                         >
-                          Live ↗
-                        </Link>
+                          {b.receiptUrl}
+                        </a>
+                      </div>
+                    )}
+
+                    {b.ticketIds.length > 0 && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                        <span className="font-semibold">Unique Ticket ID(s): </span>
+                        <span className="font-mono font-bold">{b.ticketIds.join(", ")}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {isPending && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleConfirmBooking(b)}
+                            className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {busy ? "Confirming..." : "Confirm Payment & Open WhatsApp"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRejectBooking(b)}
+                            className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Reject &amp; Restore Tickets
+                          </button>
+                        </>
                       )}
-                    </td>
-                  </tr>
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          Re-open WhatsApp Message
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
-            {!loading && filtered.length === 0 && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-muted">
-                  No matching events found.
-                </td>
-              </tr>
-            )}
-            {loading && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-muted">
-                  Loading events…
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* Create Modal */}
+      {tab === "EVENTS" && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {events.map((ev) => (
+            <div key={ev.slug} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <div className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border border-slate-100 bg-slate-100">
+                <img
+                  src={ev.imageUrl || "/images/event-live.jpg"}
+                  alt={ev.title}
+                  className="h-full w-full object-cover"
+                />
+                <label className="absolute bottom-2 right-2 cursor-pointer rounded-lg bg-slate-900/85 px-2.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur hover:bg-slate-900">
+                  {cardImageBusySlug === ev.slug ? "Uploading..." : "Change Image"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={cardImageBusySlug === ev.slug}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleQuickImageChange(ev, file);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900">{ev.title}</h2>
+                  <p className="text-xs text-slate-500">
+                    {new Date(ev.date).toLocaleString()} · {ev.venue}, {ev.city}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(ev)}
+                    className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Edit Event
+                  </button>
+                  <Link
+                    href={`/events/${ev.slug}`}
+                    target="_blank"
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    View Live ↗
+                  </Link>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600">{ev.summary}</p>
+              <div className="divide-y divide-slate-100 border-t border-slate-100 pt-2 text-xs">
+                {ev.tiers.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between py-1.5">
+                    <span className="font-medium text-slate-800">{t.name}</span>
+                    <span className="text-slate-600">
+                      {formatLkr(t.priceMinor)} · <strong>{t.available}</strong> remaining
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {showCreate && (
-        <AdminModal title="Create New Event" onClose={() => setShowCreate(false)}>
-          <form onSubmit={handleCreate} className="space-y-4">
-            <TextField label="Event Title" name="title" value={cTitle} onChange={(e) => setCTitle(e.target.value)} required />
-            <TextField label="URL Slug (optional)" name="slug" value={cSlug} placeholder="auto-generated-from-title" onChange={(e) => setCSlug(e.target.value)} />
-            <div>
-              <label className="block text-sm font-medium text-forest">Organizer</label>
-              <select
-                value={cOrgId}
-                onChange={(e) => setCOrgId(e.target.value)}
-                className="mt-2 block w-full border border-line bg-ivory px-3 py-3 text-sm"
-                required
-              >
-                <option value="">Select organizer…</option>
-                {organizers.map((o) => (
-                  <option key={o.id} value={o.id}>{o.name}</option>
-                ))}
-              </select>
-            </div>
-            <TextField label="Date & Time" name="startsAt" type="datetime-local" value={cStartsAt} onChange={(e) => setCStartsAt(e.target.value)} required />
-            <div className="grid grid-cols-2 gap-3">
-              <TextField label="Venue" name="venue" value={cVenue} onChange={(e) => setCVenue(e.target.value)} required />
-              <TextField label="City" name="city" value={cCity} onChange={(e) => setCCity(e.target.value)} required />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-forest">Summary</label>
-              <textarea
-                value={cSummary}
-                onChange={(e) => setCSummary(e.target.value)}
-                rows={3}
-                required
-                className="mt-2 block w-full border border-line bg-ivory px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-forest">Approval Mode</label>
-                <select value={cApproval} onChange={(e) => setCApproval(e.target.value as "AUTOMATIC" | "MANUAL" | "HYBRID")} className="mt-2 block w-full border border-line bg-ivory px-3 py-2.5 text-sm">
-                  <option value="AUTOMATIC">Automatic</option>
-                  <option value="MANUAL">Manual</option>
-                  <option value="HYBRID">Hybrid</option>
-                </select>
-              </div>
-              <div className="flex items-end pb-2">
-                <label className="flex items-center gap-2 text-sm text-forest cursor-pointer">
-                  <input type="checkbox" checked={cPublish} onChange={(e) => setCPublish(e.target.checked)} />
-                  Publish immediately
-                </label>
-              </div>
-            </div>
-
-            <div className="border-t border-line pt-4 space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted">Initial Ticket Category</p>
-              <div className="grid grid-cols-2 gap-3">
-                <TextField label="Category Name" name="tierName" value={cTierName} onChange={(e) => setCTierName(e.target.value)} required />
-                <TextField label="Code" name="tierCode" value={cTierCode} onChange={(e) => setCTierCode(e.target.value)} required />
-                <TextField label="Price (LKR)" name="tierPrice" type="number" min="1" value={cTierPrice} onChange={(e) => setCTierPrice(e.target.value)} required />
-                <TextField label="Capacity" name="tierCap" type="number" min="1" value={cTierCap} onChange={(e) => setCTierCap(e.target.value)} required />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 border-t border-line pt-4">
-              <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button type="submit">Create Event</Button>
-            </div>
-          </form>
-        </AdminModal>
-      )}
-
-      {/* Edit Modal */}
-      {editing && (
-        <AdminModal title={`Edit Event · ${editing.title}`} onClose={() => setEditing(null)}>
-          <form onSubmit={handleEdit} className="space-y-4">
-            <TextField label="Event Title" name="eTitle" value={eTitle} onChange={(e) => setETitle(e.target.value)} required />
-            <TextField label="Date & Time" name="eStartsAt" type="datetime-local" value={eStartsAt} onChange={(e) => setEStartsAt(e.target.value)} required />
-            <div className="grid grid-cols-2 gap-3">
-              <TextField label="Venue" name="eVenue" value={eVenue} onChange={(e) => setEVenue(e.target.value)} required />
-              <TextField label="City" name="eCity" value={eCity} onChange={(e) => setECity(e.target.value)} required />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-forest">Summary</label>
-              <textarea
-                value={eSummary}
-                onChange={(e) => setESummary(e.target.value)}
-                rows={3}
-                required
-                className="mt-2 block w-full border border-line bg-ivory px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-forest">Approval Mode</label>
-                <select value={eApproval} onChange={(e) => setEApproval(e.target.value as "AUTOMATIC" | "MANUAL" | "HYBRID")} className="mt-2 block w-full border border-line bg-ivory px-3 py-2.5 text-sm">
-                  <option value="AUTOMATIC">Automatic</option>
-                  <option value="MANUAL">Manual</option>
-                  <option value="HYBRID">Hybrid</option>
-                </select>
-              </div>
-              <div className="flex items-end pb-2">
-                <label className="flex items-center gap-2 text-sm text-forest cursor-pointer">
-                  <input type="checkbox" checked={ePublished} onChange={(e) => setEPublished(e.target.checked)} />
-                  Published on User UI
-                </label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 border-t border-line pt-4">
-              <Button type="button" variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
-              <Button type="submit">Save Changes</Button>
-            </div>
-          </form>
-        </AdminModal>
-      )}
-
-      {/* Details Modal */}
-      {viewing && (
-        <AdminModal title={viewing.title} onClose={() => setViewing(null)}>
-          <div className="space-y-4 text-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <form
+            onSubmit={handleCreateEvent}
+            className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
+          >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-xs text-muted">/{viewing.slug}</span>
-              <StatusBadge status={viewing.isPublished ? "PUBLISHED" : "DRAFT"} />
+              <h2 className="font-display text-xl font-bold text-slate-900">
+                {editingSlug ? "Edit Event" : "Create New Event"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingSlug(null);
+                }}
+                className="text-sm text-slate-500 hover:text-slate-800"
+              >
+                Close
+              </button>
             </div>
-            <dl className="grid grid-cols-2 gap-2 border-y border-line py-3">
-              <dt className="text-muted">Organizer</dt>
-              <dd className="font-medium">{viewing.organizer.name}</dd>
-              <dt className="text-muted">Starts At</dt>
-              <dd>{formatDate(viewing.startsAt)}</dd>
-              <dt className="text-muted">Location</dt>
-              <dd>{viewing.venue}, {viewing.city}</dd>
-              <dt className="text-muted">Approval Mode</dt>
-              <dd>{viewing.approvalMode}</dd>
-            </dl>
-            <p className="text-muted">{viewing.summary}</p>
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">Ticket Categories</h3>
-              <ul className="divide-y divide-line border border-line rounded-sm">
-                {viewing.tiers.map((t) => (
-                  <li key={t.id} className="flex items-center justify-between p-2.5 text-xs">
-                    <div>
-                      <span className="font-medium text-forest">{t.name}</span>{" "}
-                      <span className="font-mono text-muted">({t.code})</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="font-semibold text-forest">{formatLkr(t.priceMinor)}</span> ·{" "}
-                      <span className="text-muted">{t.available}/{t.capacity} left</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Event Title *</label>
+                <input
+                  required
+                  value={cTitle}
+                  onChange={(e) => setCTitle(e.target.value)}
+                  placeholder="Colombo Live Concert 2026"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  URL Slug {editingSlug ? "(locked)" : "(optional)"}
+                </label>
+                <input
+                  value={cSlug}
+                  disabled={Boolean(editingSlug)}
+                  onChange={(e) => setCSlug(e.target.value)}
+                  placeholder="auto-generated-from-title"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Organizer</label>
+                <input
+                  value={cOrganizer}
+                  onChange={(e) => setCOrganizer(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Date &amp; Time *</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={cDate}
+                  onChange={(e) => setCDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">City *</label>
+                <input
+                  required
+                  value={cCity}
+                  onChange={(e) => setCCity(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Venue *</label>
+                <input
+                  required
+                  value={cVenue}
+                  onChange={(e) => setCVenue(e.target.value)}
+                  placeholder="Nelum Pokuna Theatre"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Summary</label>
+                <textarea
+                  rows={2}
+                  value={cSummary}
+                  onChange={(e) => setCSummary(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Event Cover Image (shown in Events card grid)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <img
+                    src={cImageUrl || "/images/event-live.jpg"}
+                    alt="Event preview"
+                    className="h-14 w-24 rounded-lg border border-slate-200 object-cover"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setUploadingImage(true);
+                      try {
+                        const res = await uploadMediaFile(file, "events");
+                        setCImageUrl(res.url);
+                      } catch (err) {
+                        setToast({
+                          msg: err instanceof Error ? err.message : "Failed to upload cover image.",
+                          type: "error",
+                        });
+                      } finally {
+                        setUploadingImage(false);
+                      }
+                    }}
+                    className="text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-800"
+                  />
+                  {uploadingImage && <span className="text-xs text-sky-700">Uploading...</span>}
+                  {cImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setCImageUrl("")}
+                      className="text-xs font-medium text-red-600 hover:underline"
+                    >
+                      Reset to default
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={cImageUrl}
+                  onChange={(e) => setCImageUrl(e.target.value)}
+                  placeholder="Or paste an image URL (https://...)"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                />
+              </div>
             </div>
-            <div className="flex justify-between pt-2">
-              <Link href="/admin/categories" className="text-xs text-accent underline">
-                Manage Ticket Categories →
-              </Link>
-              <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  Ticket Tiers
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCTiers((prev) => [
+                      ...prev,
+                      { name: "Balcony", priceLkr: "1500", available: "50", perOrderMax: "6" },
+                    ])
+                  }
+                  className="text-xs font-semibold text-sky-700 hover:underline"
+                >
+                  + Add Tier
+                </button>
+              </div>
+              <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)_28px] gap-2 px-0.5 text-[11px] font-semibold text-slate-500">
+                <span>Tier Name</span>
+                <span>Price (LKR)</span>
+                <span>Capacity</span>
+                <span>Max / Order</span>
+                <span />
+              </div>
+              {cTiers.map((t, idx) => (
+                <div key={idx} className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)_28px] items-center gap-2">
+                  <input
+                    placeholder="Tier name"
+                    value={t.name}
+                    onChange={(e) =>
+                      setCTiers((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)),
+                      )
+                    }
+                    className="min-w-0 w-full rounded border border-slate-200 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Price LKR"
+                    value={t.priceLkr}
+                    onChange={(e) =>
+                      setCTiers((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, priceLkr: e.target.value } : row)),
+                      )
+                    }
+                    className="min-w-0 w-full rounded border border-slate-200 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Capacity"
+                    value={t.available}
+                    onChange={(e) =>
+                      setCTiers((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, available: e.target.value } : row)),
+                      )
+                    }
+                    className="min-w-0 w-full rounded border border-slate-200 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Max/order"
+                    value={t.perOrderMax}
+                    onChange={(e) =>
+                      setCTiers((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, perOrderMax: e.target.value } : row)),
+                      )
+                    }
+                    className="min-w-0 w-full rounded border border-slate-200 px-2 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove tier"
+                    disabled={cTiers.length <= 1}
+                    onClick={() =>
+                      setCTiers((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="h-7 w-7 rounded border border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
             </div>
-          </div>
-        </AdminModal>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creating || uploadingImage}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {creating ? "Saving..." : editingSlug ? "Save Changes" : "Publish Event"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
-  );
-}
-
-export default function AdminEventsPage() {
-  return (
-    <Suspense fallback={<div className="p-8 text-center text-sm text-muted">Loading events…</div>}>
-      <EventsContent />
-    </Suspense>
   );
 }

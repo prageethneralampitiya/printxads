@@ -1,35 +1,48 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import {
-  type AdminAttendee,
-  type AdminEvent,
-  checkInAttendee,
-  fetchAdminAttendees,
-  fetchAdminEvents,
-} from "@/lib/admin-api";
+import type { EventItem } from "@/data/events";
+import type { EventBooking } from "@/lib/events-r2";
 import { formatDate } from "@/lib/format";
-import { Button } from "@/components/Button";
-import { AdminModal, StatusBadge, ToastBanner } from "../AdminUi";
+import { ToastBanner } from "../AdminUi";
+
+interface AttendeeRow {
+  ticketId: string;
+  bookingId: string;
+  eventSlug: string;
+  eventTitle: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  checkedInAt?: string;
+}
 
 export default function AdminAttendeesPage() {
-  const [attendees, setAttendees] = useState<AdminAttendee[]>([]);
-  const [events, setEvents] = useState<AdminEvent[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
-
   const [query, setQuery] = useState("");
   const [eventFilter, setEventFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [selected, setSelected] = useState<AdminAttendee | null>(null);
+  const [busyTicket, setBusyTicket] = useState("");
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
+    msg: "",
+    type: "success",
+  });
 
   async function load() {
     setLoading(true);
     try {
-      const [att, evts] = await Promise.all([fetchAdminAttendees(), fetchAdminEvents()]);
-      setAttendees(att);
-      setEvents(evts);
+      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load attendees.");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to load attendees.", type: "error" });
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to load attendees.",
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -39,134 +52,181 @@ export default function AdminAttendeesPage() {
     void load();
   }, []);
 
-  const filtered = attendees.filter((a) => {
-    if (eventFilter && a.booking.event.id !== eventFilter) return false;
-    if (statusFilter && a.status !== statusFilter) return false;
+  async function handleCheckIn(row: AttendeeRow) {
+    setBusyTicket(row.ticketId);
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "check_in_ticket",
+          bookingId: row.bookingId,
+          ticketId: row.ticketId,
+        }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Check-in failed");
+      }
+      setToast({ msg: `Ticket ${row.ticketId} checked in!`, type: "success" });
+      await load();
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : "Check-in failed", type: "error" });
+    } finally {
+      setBusyTicket("");
+    }
+  }
+
+  const rows: AttendeeRow[] = [];
+  for (const b of bookings) {
+    if (b.status !== "CONFIRMED") continue;
+    for (const ticketId of b.ticketIds) {
+      rows.push({
+        ticketId,
+        bookingId: b.id,
+        eventSlug: b.eventSlug,
+        eventTitle: b.eventTitle,
+        buyerName: b.buyerName,
+        buyerEmail: b.buyerEmail,
+        buyerPhone: b.buyerPhone,
+        checkedInAt: b.checkedInTickets?.[ticketId],
+      });
+    }
+  }
+
+  const filtered = rows.filter((r) => {
+    if (eventFilter && r.eventSlug !== eventFilter) return false;
+    if (statusFilter === "CHECKED_IN" && !r.checkedInAt) return false;
+    if (statusFilter === "NOT_CHECKED_IN" && r.checkedInAt) return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       return (
-        a.code.toLowerCase().includes(q) ||
-        a.booking.reference.toLowerCase().includes(q) ||
-        a.booking.buyerName.toLowerCase().includes(q) ||
-        a.booking.buyerEmail.toLowerCase().includes(q) ||
-        a.booking.buyerWhatsapp.toLowerCase().includes(q)
+        r.ticketId.toLowerCase().includes(q) ||
+        r.buyerName.toLowerCase().includes(q) ||
+        r.buyerPhone.toLowerCase().includes(q) ||
+        r.buyerEmail.toLowerCase().includes(q) ||
+        r.bookingId.toLowerCase().includes(q)
       );
     }
     return true;
   });
 
-  async function handleCheckIn(a: AdminAttendee) {
-    try {
-      await checkInAttendee(a.id);
-      setToast({ msg: `Checked in ${a.booking.buyerName} (${a.code}).`, type: "success" });
-      setSelected(null);
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Check-in failed.", type: "error" });
-    }
-  }
-
   return (
-    <div className="space-y-6 max-w-7xl">
-      <ToastBanner message={toast.msg} type={toast.type} onDismiss={() => setToast({ msg: "", type: "success" })} />
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Confirmed Attendees &amp; Gate Check-In
+          </h1>
+          <p className="text-sm text-slate-500">
+            Verify unique Ticket IDs issued to confirmed buyers and mark gate check-in.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Refresh
+        </button>
+      </div>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-sm border border-line bg-paper p-4">
+      <ToastBanner
+        message={toast.msg}
+        type={toast.type}
+        onDismiss={() => setToast({ msg: "", type: "success" })}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search ticket code, name, email…"
-          className="w-64 rounded-sm border border-line bg-ivory px-3 py-2 text-sm focus:border-accent focus:outline-none"
+          placeholder="Search Unique Ticket ID, name, phone..."
+          className="min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
         />
-        <select value={eventFilter} onChange={(e) => setEventFilter(e.target.value)} className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm">
+        <select
+          value={eventFilter}
+          onChange={(e) => setEventFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+        >
           <option value="">All Events</option>
-          {events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+          {events.map((ev) => (
+            <option key={ev.slug} value={ev.slug}>
+              {ev.title}
+            </option>
+          ))}
         </select>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm">
-          <option value="">All Ticket Statuses</option>
-          <option value="VALID">Valid (Not Checked In)</option>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+        >
+          <option value="">All Check-In States</option>
+          <option value="NOT_CHECKED_IN">Pending Entry</option>
           <option value="CHECKED_IN">Checked In</option>
-          <option value="CANCELLED">Cancelled</option>
         </select>
       </div>
 
-      <div className="rounded-sm border border-line bg-paper overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-line bg-sage-soft/60 text-xs font-medium uppercase text-muted">
-            <tr>
-              <th className="p-4">Ticket Code</th>
-              <th className="p-4">Attendee</th>
-              <th className="p-4">Event</th>
-              <th className="p-4">Category</th>
-              <th className="p-4">Booking</th>
-              <th className="p-4">Check-in</th>
-              <th className="p-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {!loading &&
-              filtered.map((a) => (
-                <tr key={a.id} className="hover:bg-ivory/50">
-                  <td className="p-4 font-mono text-xs font-semibold text-forest">{a.code}</td>
-                  <td className="p-4">
-                    <div className="font-medium text-forest">{a.booking.buyerName}</div>
-                    <div className="text-xs text-muted">{a.booking.buyerEmail} · {a.booking.buyerWhatsapp}</div>
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Loading attendees...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          No confirmed tickets found. Confirm a pending payment first to generate Unique Ticket IDs.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Unique Ticket ID</th>
+                <th className="px-4 py-3">Attendee</th>
+                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Gate Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.map((r) => (
+                <tr key={r.ticketId} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-mono font-bold text-emerald-700">{r.ticketId}</td>
+                  <td className="px-4 py-3">
+                    <p className="font-semibold text-slate-800">{r.buyerName}</p>
+                    <p className="text-slate-500">
+                      {r.buyerPhone} · Ref {r.bookingId}
+                    </p>
                   </td>
-                  <td className="p-4 text-muted">{a.booking.event.title}</td>
-                  <td className="p-4 text-xs">{a.tier.name}</td>
-                  <td className="p-4">
-                    <div className="font-mono text-xs text-forest">{a.booking.reference}</div>
-                    <StatusBadge status={a.booking.status} />
-                  </td>
-                  <td className="p-4">
-                    <StatusBadge status={a.status} />
-                    {a.checkedInAt && (
-                      <div className="mt-1 text-[11px] text-muted">{formatDate(a.checkedInAt)}</div>
+                  <td className="px-4 py-3 text-slate-700">{r.eventTitle}</td>
+                  <td className="px-4 py-3">
+                    {r.checkedInAt ? (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        Checked in · {formatDate(r.checkedInAt)}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                        Valid · Ready for entry
+                      </span>
                     )}
                   </td>
-                  <td className="p-4 text-right space-x-3 whitespace-nowrap">
-                    <button type="button" onClick={() => setSelected(a)} className="text-xs font-medium text-forest hover:underline">
-                      View
-                    </button>
-                    {a.status === "VALID" && a.booking.status === "CONFIRMED" && (
-                      <button type="button" onClick={() => handleCheckIn(a)} className="text-xs font-medium text-accent hover:underline">
-                        Check In
+                  <td className="px-4 py-3 text-right">
+                    {!r.checkedInAt && (
+                      <button
+                        type="button"
+                        disabled={busyTicket === r.ticketId}
+                        onClick={() => void handleCheckIn(r)}
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {busyTicket === r.ticketId ? "Checking..." : "Check In"}
                       </button>
                     )}
                   </td>
                 </tr>
               ))}
-            {!loading && filtered.length === 0 && (
-              <tr><td colSpan={7} className="p-8 text-center text-muted">No attendees found.</td></tr>
-            )}
-            {loading && (
-              <tr><td colSpan={7} className="p-8 text-center text-muted">Loading attendees…</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {selected && (
-        <AdminModal title={`Ticket ${selected.code}`} onClose={() => setSelected(null)}>
-          <div className="space-y-4 text-sm">
-            <dl className="grid grid-cols-2 gap-2 text-xs border-b border-line pb-4">
-              <dt className="text-muted">Attendee</dt><dd className="font-medium text-forest">{selected.booking.buyerName}</dd>
-              <dt className="text-muted">Email</dt><dd>{selected.booking.buyerEmail}</dd>
-              <dt className="text-muted">WhatsApp</dt><dd>{selected.booking.buyerWhatsapp}</dd>
-              <dt className="text-muted">Event</dt><dd>{selected.booking.event.title}</dd>
-              <dt className="text-muted">Category</dt><dd>{selected.tier.name} ({selected.tier.code})</dd>
-              <dt className="text-muted">Booking Ref</dt><dd className="font-mono">{selected.booking.reference}</dd>
-              <dt className="text-muted">Booking Status</dt><dd><StatusBadge status={selected.booking.status} /></dd>
-              <dt className="text-muted">Ticket Status</dt><dd><StatusBadge status={selected.status} /></dd>
-            </dl>
-            <div className="flex justify-between">
-              {selected.status === "VALID" && selected.booking.status === "CONFIRMED" ? (
-                <Button onClick={() => handleCheckIn(selected)}>Mark Checked In</Button>
-              ) : <div />}
-              <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
-            </div>
-          </div>
-        </AdminModal>
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

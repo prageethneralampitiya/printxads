@@ -1,48 +1,59 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import {
-  type AdminBooking,
-  type AdminEvent,
-  type AdminPayment,
-  type Settlement,
-  approveSettlement,
-  calculateSettlement,
-  fetchAdminBookings,
-  fetchAdminEvents,
-  fetchAllPayments,
-  fetchSettlements,
-  markSettlementPaid,
-} from "@/lib/admin-api";
-import { formatLkr } from "@/lib/format";
-import { Button } from "@/components/Button";
-import { AdminModal, StatCard, StatusBadge, ToastBanner } from "../AdminUi";
+import Link from "next/link";
+import type { EventItem } from "@/data/events";
+import type { EventBooking } from "@/lib/events-r2";
+import { formatDate, formatLkr } from "@/lib/format";
+import { StatCard, ToastBanner } from "../AdminUi";
+
+interface TierReportRow {
+  tierId: string;
+  tierName: string;
+  priceMinor: number;
+  remaining: number;
+  confirmedSold: number;
+  pendingSold: number;
+  revenueMinor: number;
+}
+
+interface EventReportRow {
+  event: EventItem;
+  totalRemaining: number;
+  confirmedTickets: number;
+  pendingTickets: number;
+  rejectedTickets: number;
+  confirmedRevenueMinor: number;
+  pendingRevenueMinor: number;
+  cardRevenueMinor: number;
+  bankTransferRevenueMinor: number;
+  tierRows: TierReportRow[];
+  bookingCount: number;
+}
 
 export default function AdminReportsPage() {
-  const [events, setEvents] = useState<AdminEvent[]>([]);
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
-  const [payments, setPayments] = useState<AdminPayment[]>([]);
-  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
-
-  const [showDraftModal, setShowDraftModal] = useState(false);
-  const [draftEventId, setDraftEventId] = useState("");
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
+    msg: "",
+    type: "success",
+  });
 
   async function load() {
     setLoading(true);
     try {
-      const [evts, bks, pays, sets] = await Promise.all([
-        fetchAdminEvents(),
-        fetchAdminBookings(),
-        fetchAllPayments().then((r) => r.items),
-        fetchSettlements().catch(() => []),
-      ]);
-      setEvents(evts);
-      setBookings(bks);
-      setPayments(pays);
-      setSettlements(sets);
+      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load event report data.");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to load reports.", type: "error" });
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to load reports.",
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -52,214 +63,342 @@ export default function AdminReportsPage() {
     void load();
   }, []);
 
-  if (loading) {
-    return <div className="py-12 text-center text-sm text-muted">Calculating live analytics from system data…</div>;
-  }
+  const eventReports: EventReportRow[] = events.map((ev) => {
+    const evBookings = bookings.filter((b) => b.eventSlug === ev.slug);
+    let confirmedTickets = 0;
+    let pendingTickets = 0;
+    let rejectedTickets = 0;
+    let confirmedRevenueMinor = 0;
+    let pendingRevenueMinor = 0;
+    let cardRevenueMinor = 0;
+    let bankTransferRevenueMinor = 0;
 
-  const confirmedBookings = bookings.filter((b) => b.status === "CONFIRMED");
-  const grossRevenueMinor = confirmedBookings.reduce((s, b) => s + b.totalMinor, 0);
+    const tierMap = new Map<string, TierReportRow>();
+    for (const t of ev.tiers) {
+      tierMap.set(t.id, {
+        tierId: t.id,
+        tierName: t.name,
+        priceMinor: t.priceMinor,
+        remaining: t.available,
+        confirmedSold: 0,
+        pendingSold: 0,
+        revenueMinor: 0,
+      });
+    }
 
-  // Per-event revenue & sales
-  const eventStats = events.map((evt) => {
-    const evtBookings = confirmedBookings.filter((b) => b.eventId === evt.id);
-    const revenue = evtBookings.reduce((s, b) => s + b.totalMinor, 0);
-    const sold = evt.tiers.reduce((s, t) => s + (t.capacity - t.available), 0);
-    const capacity = evt.tiers.reduce((s, t) => s + t.capacity, 0);
-    return { evt, revenue, sold, capacity, bookingCount: evtBookings.length };
+    for (const b of evBookings) {
+      const qtySum = b.lines.reduce((s, l) => s + l.qty, 0);
+      if (b.status === "REJECTED") {
+        rejectedTickets += qtySum;
+        continue;
+      }
+
+      const isConfirmed = b.status === "CONFIRMED";
+      if (isConfirmed) {
+        confirmedTickets += qtySum;
+        confirmedRevenueMinor += b.totalMinor;
+      } else {
+        pendingTickets += qtySum;
+        pendingRevenueMinor += b.totalMinor;
+      }
+
+      if (b.paymentMethod === "CARD_SANDBOX") {
+        cardRevenueMinor += b.totalMinor;
+      } else {
+        bankTransferRevenueMinor += b.totalMinor;
+      }
+
+      for (const l of b.lines) {
+        const row = tierMap.get(l.tierId);
+        if (row) {
+          if (isConfirmed) row.confirmedSold += l.qty;
+          else row.pendingSold += l.qty;
+          row.revenueMinor += l.lineTotalMinor;
+        }
+      }
+    }
+
+    return {
+      event: ev,
+      totalRemaining: ev.tiers.reduce((s, t) => s + t.available, 0),
+      confirmedTickets,
+      pendingTickets,
+      rejectedTickets,
+      confirmedRevenueMinor,
+      pendingRevenueMinor,
+      cardRevenueMinor,
+      bankTransferRevenueMinor,
+      tierRows: Array.from(tierMap.values()),
+      bookingCount: evBookings.length,
+    };
   });
 
-  const maxRevenue = Math.max(1, ...eventStats.map((x) => x.revenue));
+  const visibleReports =
+    selectedSlug === "ALL"
+      ? eventReports
+      : eventReports.filter((r) => r.event.slug === selectedSlug);
 
-  // Payment status counts
-  const paymentCounts = payments.reduce<Record<string, number>>((acc, p) => {
-    acc[p.status] = (acc[p.status] ?? 0) + 1;
-    return acc;
-  }, {});
+  const totalConfirmedRev = visibleReports.reduce((s, r) => s + r.confirmedRevenueMinor, 0);
+  const totalPendingRev = visibleReports.reduce((s, r) => s + r.pendingRevenueMinor, 0);
+  const totalSoldTickets = visibleReports.reduce(
+    (s, r) => s + r.confirmedTickets + r.pendingTickets,
+    0,
+  );
+  const totalRemainingTickets = visibleReports.reduce((s, r) => s + r.totalRemaining, 0);
+  const totalCardRev = visibleReports.reduce((s, r) => s + r.cardRevenueMinor, 0);
+  const totalBankRev = visibleReports.reduce((s, r) => s + r.bankTransferRevenueMinor, 0);
 
-  async function handleCalculate(e: React.FormEvent) {
-    e.preventDefault();
-    const evt = events.find((x) => x.id === draftEventId);
-    if (!evt) return;
-    try {
-      await calculateSettlement({ eventId: evt.id, organizerId: evt.organizerId });
-      setShowDraftModal(false);
-      setToast({ msg: `Settlement drafted for "${evt.title}".`, type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Could not calculate settlement.", type: "error" });
+  function exportCsv() {
+    const header = [
+      "Event Title",
+      "Event Slug",
+      "Tier Name",
+      "Price (LKR)",
+      "Confirmed Sold",
+      "Pending Verify",
+      "Remaining",
+      "Total Sold",
+      "Tier Revenue (LKR)",
+    ];
+    const rows: string[][] = [header];
+    for (const r of visibleReports) {
+      for (const t of r.tierRows) {
+        rows.push([
+          `"${r.event.title.replace(/"/g, '""')}"`,
+          r.event.slug,
+          `"${t.tierName.replace(/"/g, '""')}"`,
+          (t.priceMinor / 100).toFixed(2),
+          String(t.confirmedSold),
+          String(t.pendingSold),
+          String(t.remaining),
+          String(t.confirmedSold + t.pendingSold),
+          (t.revenueMinor / 100).toFixed(2),
+        ]);
+      }
     }
-  }
-
-  async function handleApprove(id: string) {
-    if (!confirm("Approve this settlement payout from immutable ledger records?")) return;
-    try {
-      await approveSettlement(id);
-      setToast({ msg: "Settlement approved.", type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Approval failed.", type: "error" });
-    }
-  }
-
-  async function handleMarkPaid(id: string) {
-    if (!confirm("Mark this settlement as PAID after completing bank transfer?")) return;
-    try {
-      await markSettlementPaid(id);
-      setToast({ msg: "Settlement marked as PAID.", type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Action failed.", type: "error" });
-    }
+    const csv = rows.map((row) => row.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `event-sales-report-${selectedSlug === "ALL" ? "all" : selectedSlug}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
-    <div className="space-y-8 max-w-7xl">
-      <ToastBanner message={toast.msg} type={toast.type} onDismiss={() => setToast({ msg: "", type: "success" })} />
-
-      {/* Top Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Confirmed Revenue" value={formatLkr(grossRevenueMinor)} accent />
-        <StatCard label="Confirmed Bookings" value={confirmedBookings.length} />
-        <StatCard label="Captured Payments" value={paymentCounts.CAPTURED ?? 0} />
-        <StatCard label="Pending / Review" value={(paymentCounts.PENDING ?? 0) + (paymentCounts.MANUAL_REVIEW ?? 0)} />
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Event Sales &amp; Inventory Reports
+          </h1>
+          <p className="text-sm text-slate-500">
+            Check how each event is selling — tier breakdown, remaining tickets, and Card vs Bank Transfer revenue.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedSlug}
+            onChange={(e) => setSelectedSlug(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+          >
+            <option value="ALL">All Events ({events.length})</option>
+            {events.map((ev) => (
+              <option key={ev.slug} value={ev.slug}>
+                {ev.title}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={visibleReports.length === 0}
+            className="rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
-      {/* Revenue & Sales by Event */}
-      <section className="rounded-sm border border-line bg-paper p-5 space-y-4">
-        <h2 className="font-display text-lg text-forest border-b border-line pb-3">Event Sales & Revenue Comparison</h2>
-        <div className="space-y-4">
-          {eventStats.map(({ evt, revenue, sold, capacity, bookingCount }) => {
-            const widthPct = Math.round((revenue / maxRevenue) * 100);
+      <ToastBanner
+        message={toast.msg}
+        type={toast.type}
+        onDismiss={() => setToast({ msg: "", type: "success" })}
+      />
+
+      {/* Top KPI Summary */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Total Gross Sales"
+          value={formatLkr(totalConfirmedRev + totalPendingRev)}
+          hint={`Confirmed ${formatLkr(totalConfirmedRev)} · Pending ${formatLkr(totalPendingRev)}`}
+          accent
+        />
+        <StatCard
+          label="Tickets Sold / Remaining"
+          value={`${totalSoldTickets} sold`}
+          hint={`${totalRemainingTickets} tickets remaining`}
+        />
+        <StatCard
+          label="Card Payment Sales"
+          value={formatLkr(totalCardRev)}
+          hint="Sandbox / Card gateway"
+        />
+        <StatCard
+          label="Bank Transfer Sales"
+          value={formatLkr(totalBankRev)}
+          hint="With uploaded bank receipts"
+        />
+      </div>
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Loading event reports...
+        </div>
+      ) : visibleReports.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          No events found.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {visibleReports.map((r) => {
+            const totalCapacity = r.confirmedTickets + r.pendingTickets + r.totalRemaining;
+            const sellThrough =
+              totalCapacity > 0
+                ? Math.round(((r.confirmedTickets + r.pendingTickets) / totalCapacity) * 100)
+                : 0;
+
             return (
-              <div key={evt.id} className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="font-medium text-forest">{evt.title}</span>
-                  <span className="font-mono text-xs text-muted">
-                    {bookingCount} orders · {sold}/{capacity} tickets ·{" "}
-                    <strong className="text-forest">{formatLkr(revenue)}</strong>
-                  </span>
+              <section
+                key={r.event.slug}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-xl font-bold text-slate-900">
+                        {r.event.title}
+                      </h2>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        {sellThrough}% sold
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {formatDate(r.event.date)} · {r.event.venue}, {r.event.city} ·{" "}
+                      {r.bookingCount} booking(s)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/admin/payments`}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Verify Payments
+                    </Link>
+                    <Link
+                      href={`/events/${r.event.slug}`}
+                      target="_blank"
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Public Page ↗
+                    </Link>
+                  </div>
                 </div>
-                <div className="h-3 w-full overflow-hidden rounded-sm bg-sage-soft">
-                  <div className="h-full bg-forest" style={{ width: `${Math.max(2, widthPct)}%` }} />
+
+                {/* Progress Bar */}
+                <div>
+                  <div className="mb-1 flex justify-between text-xs text-slate-600">
+                    <span>
+                      Sold: <strong>{r.confirmedTickets + r.pendingTickets}</strong> (Confirmed:{" "}
+                      {r.confirmedTickets}, Pending Verify: {r.pendingTickets})
+                    </span>
+                    <span>
+                      Remaining: <strong>{r.totalRemaining}</strong>
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full bg-emerald-600 transition-all"
+                      style={{ width: `${Math.min(100, sellThrough)}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
+
+                {/* Revenue Split Row */}
+                <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                  <div className="rounded-lg bg-emerald-50 p-3">
+                    <p className="text-emerald-700 font-medium">Confirmed Revenue</p>
+                    <p className="mt-0.5 text-sm font-bold text-emerald-900">
+                      {formatLkr(r.confirmedRevenueMinor)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-amber-50 p-3">
+                    <p className="text-amber-700 font-medium">Pending Verification</p>
+                    <p className="mt-0.5 text-sm font-bold text-amber-900">
+                      {formatLkr(r.pendingRevenueMinor)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-sky-50 p-3">
+                    <p className="text-sky-700 font-medium">Card Payments</p>
+                    <p className="mt-0.5 text-sm font-bold text-sky-900">
+                      {formatLkr(r.cardRevenueMinor)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-3">
+                    <p className="text-slate-600 font-medium">Bank Transfers</p>
+                    <p className="mt-0.5 text-sm font-bold text-slate-900">
+                      {formatLkr(r.bankTransferRevenueMinor)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Tier Breakdown Table */}
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Ticket Tier</th>
+                        <th className="px-4 py-2.5">Unit Price</th>
+                        <th className="px-4 py-2.5">Confirmed Sold</th>
+                        <th className="px-4 py-2.5">Pending Verify</th>
+                        <th className="px-4 py-2.5">Remaining</th>
+                        <th className="px-4 py-2.5 text-right">Tier Revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {r.tierRows.map((t) => (
+                        <tr key={t.tierId} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5 font-semibold text-slate-800">{t.tierName}</td>
+                          <td className="px-4 py-2.5 text-slate-600">{formatLkr(t.priceMinor)}</td>
+                          <td className="px-4 py-2.5 font-medium text-emerald-700">
+                            {t.confirmedSold}
+                          </td>
+                          <td className="px-4 py-2.5 font-medium text-amber-700">
+                            {t.pendingSold}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-900">
+                            {t.remaining}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-bold text-slate-900">
+                            {formatLkr(t.revenueMinor)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             );
           })}
         </div>
-      </section>
-
-      {/* Sales by Ticket Category */}
-      <section className="rounded-sm border border-line bg-paper p-5 space-y-4">
-        <h2 className="font-display text-lg text-forest border-b border-line pb-3">Sales by Ticket Category</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-xs font-medium uppercase text-muted">
-              <tr>
-                <th className="py-2 pr-4">Event</th>
-                <th className="py-2 pr-4">Category</th>
-                <th className="py-2 pr-4">Price</th>
-                <th className="py-2 pr-4">Sold</th>
-                <th className="py-2 pr-4">Remaining</th>
-                <th className="py-2">Est. Gross</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {events.flatMap((evt) =>
-                evt.tiers.map((t) => {
-                  const sold = t.capacity - t.available;
-                  return (
-                    <tr key={t.id}>
-                      <td className="py-2.5 pr-4 text-muted">{evt.title}</td>
-                      <td className="py-2.5 pr-4 font-medium text-forest">{t.name}</td>
-                      <td className="py-2.5 pr-4">{formatLkr(t.priceMinor)}</td>
-                      <td className="py-2.5 pr-4 font-mono text-xs">{sold}</td>
-                      <td className="py-2.5 pr-4 font-mono text-xs">{t.available}</td>
-                      <td className="py-2.5 font-semibold text-forest">{formatLkr(sold * t.priceMinor)}</td>
-                    </tr>
-                  );
-                }),
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Organizer Settlements */}
-      <section className="rounded-sm border border-line bg-paper p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-line pb-3">
-          <div>
-            <h2 className="font-display text-lg text-forest">Organizer Settlements (Immutable Ledger)</h2>
-            <p className="text-xs text-muted">Compute payouts from confirmed ledger entries and track approvals.</p>
-          </div>
-          <Button onClick={() => setShowDraftModal(true)}>+ Draft Settlement</Button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-xs font-medium uppercase text-muted">
-              <tr>
-                <th className="py-2 pr-4">Event</th>
-                <th className="py-2 pr-4">Organizer</th>
-                <th className="py-2 pr-4">Gross</th>
-                <th className="py-2 pr-4">Commission</th>
-                <th className="py-2 pr-4">Net Payable</th>
-                <th className="py-2 pr-4">Status</th>
-                <th className="py-2 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {settlements.map((s) => (
-                <tr key={s.id}>
-                  <td className="py-3 pr-4 font-medium text-forest">{s.event.title}</td>
-                  <td className="py-3 pr-4 text-muted">{s.organizer.name}</td>
-                  <td className="py-3 pr-4">{formatLkr(s.grossMinor)}</td>
-                  <td className="py-3 pr-4 text-muted">{formatLkr(s.commissionMinor)}</td>
-                  <td className="py-3 pr-4 font-semibold text-forest">{formatLkr(s.netPayableMinor)}</td>
-                  <td className="py-3 pr-4"><StatusBadge status={s.status} /></td>
-                  <td className="py-3 text-right space-x-3">
-                    {s.status === "DRAFT" && (
-                      <button type="button" onClick={() => handleApprove(s.id)} className="text-xs font-medium text-accent hover:underline">
-                        Approve
-                      </button>
-                    )}
-                    {s.status === "APPROVED" && (
-                      <button type="button" onClick={() => handleMarkPaid(s.id)} className="text-xs font-medium text-emerald-700 hover:underline">
-                        Mark Paid
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {settlements.length === 0 && (
-                <tr><td colSpan={7} className="py-6 text-center text-muted">No settlements drafted yet.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {showDraftModal && (
-        <AdminModal title="Calculate Event Settlement" onClose={() => setShowDraftModal(false)}>
-          <form onSubmit={handleCalculate} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-forest">Select Event</label>
-              <select
-                value={draftEventId}
-                onChange={(e) => setDraftEventId(e.target.value)}
-                className="mt-2 block w-full border border-line bg-ivory px-3 py-3 text-sm"
-                required
-              >
-                <option value="">Choose an event…</option>
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>{e.title} ({e.organizer.name})</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-3 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setShowDraftModal(false)}>Cancel</Button>
-              <Button type="submit">Calculate from Ledger</Button>
-            </div>
-          </form>
-        </AdminModal>
       )}
     </div>
   );

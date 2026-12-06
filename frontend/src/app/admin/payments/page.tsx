@@ -1,37 +1,61 @@
 "use client";
+
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { type AdminPayment, fetchAllPayments, reconcilePayment } from "@/lib/admin-api";
+import type { StoredInvitationOrder } from "@/lib/orders-r2";
+import type { EventItem } from "@/data/events";
+import { buildWhatsAppConfirmUrl, type EventBooking } from "@/lib/events-r2";
 import { formatDate, formatLkr } from "@/lib/format";
-import { notifyPaymentReceipt, notifyTicketBookingStage } from "@/lib/email-client";
-import { Button } from "@/components/Button";
-import { useAdminContext } from "../AdminShell";
-import { AdminModal, StatusBadge, ToastBanner } from "../AdminUi";
+import { StatCard, ToastBanner } from "../AdminUi";
+
+type PaymentTab =
+  | "PENDING_SPLIT"
+  | "PENDING_TRANSFER"
+  | "PENDING_CARD"
+  | "CONFIRMED"
+  | "REJECTED"
+  | "ALL";
 
 function PaymentsContent() {
   const searchParams = useSearchParams();
-  const { refreshBadge } = useAdminContext();
-  const [payments, setPayments] = useState<AdminPayment[]>([]);
-  const [isSandbox, setIsSandbox] = useState(true);
-  const [provider, setProvider] = useState("PAYHERE");
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [invitations, setInvitations] = useState<StoredInvitationOrder[]>([]);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({ msg: "", type: "success" });
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
+    msg: "",
+    type: "success",
+  });
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState("");
+  const [busyId, setBusyId] = useState("");
 
+  const initialFilter = searchParams.get("filter");
+  const [tab, setTab] = useState<PaymentTab>(
+    initialFilter === "CONFIRMED" ? "CONFIRMED" : "PENDING_SPLIT",
+  );
+  const [eventFilter, setEventFilter] = useState("ALL");
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState(searchParams.get("filter") ?? "");
-  const [methodFilter, setMethodFilter] = useState("");
-  const [selected, setSelected] = useState<AdminPayment | null>(null);
 
   async function load() {
     setLoading(true);
     try {
-      const res = await fetchAllPayments();
-      setPayments(res.items);
-      setIsSandbox(res.isSandbox);
-      setProvider(res.provider);
-      await refreshBadge();
+      const [res, ordRes] = await Promise.all([
+        fetch("/api/events/store?bookings=1", { cache: "no-store" }),
+        fetch("/api/orders/store", { cache: "no-store" }),
+      ]);
+      if (!res.ok) throw new Error("Failed to load payments.");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
+      if (ordRes.ok) {
+        const ordData = (await ordRes.json()) as { invitations?: StoredInvitationOrder[] };
+        setInvitations(ordData.invitations ?? []);
+      }
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Failed to load payments.", type: "error" });
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to load payments.",
+        type: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -41,166 +65,547 @@ function PaymentsContent() {
     void load();
   }, []);
 
-  useEffect(() => {
-    const f = searchParams.get("filter");
-    if (f !== null) setStatusFilter(f);
-  }, [searchParams]);
+  async function handleConfirm(booking: EventBooking) {
+    setBusyId(booking.id);
+    setLastWhatsappUrl("");
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        booking?: EventBooking;
+        whatsappUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.booking) {
+        throw new Error(payload.error || "Confirmation failed");
+      }
+      const waUrl = payload.whatsappUrl || buildWhatsAppConfirmUrl(payload.booking);
+      setLastWhatsappUrl(waUrl);
+      setToast({
+        msg: `Confirmed ${payload.booking.id} (${payload.booking.ticketIds.join(", ")}). Brevo confirmation email sent & WhatsApp opened.`,
+        type: "success",
+      });
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+      await load();
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to confirm payment.",
+        type: "error",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
 
-  const filtered = payments.filter((p) => {
-    if (statusFilter && p.status !== statusFilter) return false;
-    if (methodFilter && p.method !== methodFilter) return false;
+  async function handleConfirmInvitation(inv: StoredInvitationOrder) {
+    setBusyId(inv.id);
+    setLastWhatsappUrl("");
+    try {
+      const res = await fetch("/api/orders/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "confirm_invitation", invitationId: inv.id }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        whatsappUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok) throw new Error(payload.error || "Confirmation failed");
+      if (payload.whatsappUrl) {
+        setLastWhatsappUrl(payload.whatsappUrl);
+        window.open(payload.whatsappUrl, "_blank", "noopener,noreferrer");
+      }
+      setToast({
+        msg: `Invitation ${inv.id} (${inv.coupleTitle}) confirmed & unlocked! Email & WhatsApp triggered.`,
+        type: "success",
+      });
+      await load();
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to confirm invitation.",
+        type: "error",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function handleRejectInvitation(inv: StoredInvitationOrder) {
+    setBusyId(inv.id);
+    try {
+      const res = await fetch("/api/orders/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "reject_invitation", invitationId: inv.id }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) throw new Error(payload.error || "Rejection failed");
+      setToast({ msg: `Invitation payment ${inv.id} rejected.`, type: "success" });
+      await load();
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to reject invitation.",
+        type: "error",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function handleReject(booking: EventBooking) {
+    setBusyId(booking.id);
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Rejection failed");
+      }
+      setToast({
+        msg: `Payment ${booking.id} rejected and remaining tickets restored atomically.`,
+        type: "success",
+      });
+      await load();
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to reject payment.",
+        type: "error",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  const baseFiltered = bookings.filter((b) => {
+    if (eventFilter !== "ALL" && b.eventSlug !== eventFilter) return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       return (
-        p.booking.reference.toLowerCase().includes(q) ||
-        p.booking.buyerName.toLowerCase().includes(q) ||
-        p.booking.buyerEmail.toLowerCase().includes(q) ||
-        (p.providerRef ?? "").toLowerCase().includes(q)
+        b.id.toLowerCase().includes(q) ||
+        b.buyerName.toLowerCase().includes(q) ||
+        b.buyerEmail.toLowerCase().includes(q) ||
+        b.buyerPhone.toLowerCase().includes(q) ||
+        b.eventTitle.toLowerCase().includes(q)
       );
     }
     return true;
   });
 
-  async function handleReconcile(p: AdminPayment) {
-    if (!confirm(`Confirm bank credit of ${formatLkr(p.amountMinor)} for booking ${p.booking.reference}? This will issue QR tickets immediately.`)) {
-      return;
-    }
-    try {
-      await reconcilePayment(p.id);
-      void notifyPaymentReceipt({
-        toEmail: p.booking.buyerEmail,
-        customerName: p.booking.buyerName,
-        reference: p.booking.reference,
-        itemSummary: `Event Ticket Booking (${p.booking.reference})`,
-        paymentMethod: p.method.replace(/_/g, " "),
-        amountLkr: formatLkr(p.amountMinor),
-      });
-      void notifyTicketBookingStage({
-        toEmail: p.booking.buyerEmail,
-        buyerName: p.booking.buyerName,
-        reference: p.booking.reference,
-        eventTitle: `Booking ${p.booking.reference}`,
-        stage: "PAYMENT_ACCEPTED",
-        totalLkr: formatLkr(p.amountMinor),
-        ticketUrl: `${window.location.origin}/tickets/${encodeURIComponent(p.booking.reference)}?email=${encodeURIComponent(p.booking.buyerEmail)}`,
-      });
-      setSelected(null);
-      setToast({ msg: `Reconciled ${p.booking.reference}. Payment receipt & QR ticket email sent via Brevo.`, type: "success" });
-      await load();
-    } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Reconciliation failed.", type: "error" });
-    }
+  const pendingTransfer = baseFiltered.filter(
+    (b) => b.status === "WAITING_CONFIRMATION" && b.paymentMethod === "BANK_TRANSFER",
+  );
+  const pendingCard = baseFiltered.filter(
+    (b) => b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM" && b.paymentMethod === "CARD_SANDBOX",
+  );
+  const confirmedList = baseFiltered.filter((b) => b.status === "CONFIRMED");
+  const rejectedList = baseFiltered.filter((b) => b.status === "REJECTED");
+
+  const pendingTransferSum = pendingTransfer.reduce((s, b) => s + b.totalMinor, 0);
+  const pendingCardSum = pendingCard.reduce((s, b) => s + b.totalMinor, 0);
+  const confirmedSum = confirmedList.reduce((s, b) => s + b.totalMinor, 0);
+
+  function renderBookingCard(b: EventBooking) {
+    const isPending =
+      b.status === "WAITING_CONFIRMATION" || b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM";
+    const busy = busyId === b.id;
+    const waUrl = b.status === "CONFIRMED" ? buildWhatsAppConfirmUrl(b) : "";
+    const isCard = b.paymentMethod === "CARD_SANDBOX";
+
+    return (
+      <div
+        key={b.id}
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm font-bold text-slate-900">{b.id}</span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  isCard
+                    ? "bg-sky-100 text-sky-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {isCard ? "Card Payment" : "Bank Transfer"}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  b.status === "CONFIRMED"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : b.status === "REJECTED"
+                      ? "bg-red-100 text-red-700"
+                      : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM"
+                  ? "Money Received · Verify"
+                  : b.status === "WAITING_CONFIRMATION"
+                    ? "Waiting Bank Receipt Check"
+                    : b.status}
+              </span>
+              <span className="text-xs text-slate-400">{formatDate(b.createdAt)}</span>
+            </div>
+            <p className="mt-1 text-sm font-semibold text-slate-800">{b.eventTitle}</p>
+            <p className="text-xs text-slate-600">
+              <strong>{b.buyerName}</strong> · {b.buyerPhone} · {b.buyerEmail}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-lg font-bold text-slate-900">{formatLkr(b.totalMinor)}</p>
+            <p className="text-xs text-slate-500">
+              {b.lines.reduce((s, l) => s + l.qty, 0)} ticket(s)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {b.lines.map((l) => (
+            <span key={l.tierId} className="rounded bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
+              {l.tierName} × {l.qty} ({formatLkr(l.lineTotalMinor)})
+            </span>
+          ))}
+        </div>
+
+        {b.receiptUrl && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-amber-900">Uploaded Bank Receipt: </span>
+              <a
+                href={b.receiptUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-700 underline break-all"
+              >
+                {b.receiptUrl}
+              </a>
+            </div>
+            <a
+              href={b.receiptUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded bg-amber-700 px-2.5 py-1 font-semibold text-white hover:bg-amber-800"
+            >
+              Inspect Slip ↗
+            </a>
+          </div>
+        )}
+
+        {b.ticketIds.length > 0 && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+            <span className="font-semibold">Unique Ticket ID(s): </span>
+            <span className="font-mono font-bold">{b.ticketIds.join(", ")}</span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {isPending && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirm(b)}
+                className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {busy ? "Confirming..." : "Confirm Payment & Open WhatsApp"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleReject(b)}
+                className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Reject &amp; Restore Tickets
+              </button>
+            </>
+          )}
+          {waUrl && (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              Open WhatsApp Message ↗
+            </a>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6 max-w-7xl">
-      <ToastBanner message={toast.msg} type={toast.type} onDismiss={() => setToast({ msg: "", type: "success" })} />
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900">
+            Payment Verification &amp; Reconciliation
+          </h1>
+          <p className="text-sm text-slate-500">
+            Pending payments are separated by <strong>Bank Transfer</strong> (receipt check) and{" "}
+            <strong>Card Payment</strong> before issuing Unique Ticket IDs &amp; WhatsApp confirmation.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Refresh
+        </button>
+      </div>
 
-      {isSandbox && (
-        <div className="rounded-sm border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          <strong>Sandbox Environment ({provider}):</strong> Card gateway transactions shown here are simulated test payments and do not represent live bank settlements.
+      <ToastBanner
+        message={toast.msg}
+        type={toast.type}
+        onDismiss={() => setToast({ msg: "", type: "success" })}
+      />
+
+      {lastWhatsappUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span>WhatsApp confirmation link ready for the confirmed buyer:</span>
+          <a
+            href={lastWhatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+          >
+            Open WhatsApp Now ↗
+          </a>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 rounded-sm border border-line bg-paper p-4">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search ref, customer, provider ref…"
-          className="w-64 rounded-sm border border-line bg-ivory px-3 py-2 text-sm focus:border-accent focus:outline-none"
+      {/* KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Pending Bank Transfers"
+          value={String(pendingTransfer.length)}
+          hint={`${formatLkr(pendingTransferSum)} awaiting slip check`}
+          accent={pendingTransfer.length > 0}
         />
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm">
-          <option value="">All Payment Statuses</option>
-          <option value="CAPTURED">Captured</option>
-          <option value="MANUAL_REVIEW">Manual Review (Bank Transfer)</option>
-          <option value="PENDING">Pending</option>
-          <option value="FAILED">Failed</option>
-          <option value="REFUNDED">Refunded</option>
-        </select>
-        <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} className="rounded-sm border border-line bg-ivory px-3 py-2 text-sm">
-          <option value="">All Methods</option>
-          <option value="CARD_GATEWAY">Card Gateway</option>
-          <option value="BANK_TRANSFER">Bank Transfer</option>
-        </select>
+        <StatCard
+          label="Pending Card Payments"
+          value={String(pendingCard.length)}
+          hint={`${formatLkr(pendingCardSum)} received · verify`}
+          accent={pendingCard.length > 0}
+        />
+        <StatCard
+          label="Confirmed Revenue"
+          value={formatLkr(confirmedSum)}
+          hint={`${confirmedList.length} confirmed booking(s)`}
+          accent
+        />
+        <StatCard
+          label="Rejected"
+          value={String(rejectedList.length)}
+          hint="Tickets restored atomically"
+        />
       </div>
 
-      <div className="rounded-sm border border-line bg-paper overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-line bg-sage-soft/60 text-xs font-medium uppercase text-muted">
-            <tr>
-              <th className="p-4">Booking Ref</th>
-              <th className="p-4">Customer</th>
-              <th className="p-4">Event</th>
-              <th className="p-4">Method</th>
-              <th className="p-4">Amount</th>
-              <th className="p-4">Provider Ref</th>
-              <th className="p-4">Status</th>
-              <th className="p-4">Date</th>
-              <th className="p-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {!loading &&
-              filtered.map((p) => (
-                <tr key={p.id} className="hover:bg-ivory/50">
-                  <td className="p-4 font-mono text-xs font-semibold text-forest">{p.booking.reference}</td>
-                  <td className="p-4">
-                    <div className="font-medium text-forest">{p.booking.buyerName}</div>
-                    <div className="text-xs text-muted">{p.booking.buyerEmail}</div>
-                  </td>
-                  <td className="p-4 text-muted">{p.booking.event.title}</td>
-                  <td className="p-4 text-xs">
-                    {p.method === "CARD_GATEWAY" ? `${provider}${isSandbox ? " (Sandbox)" : ""}` : "Bank Transfer"}
-                  </td>
-                  <td className="p-4 font-semibold text-forest">{formatLkr(p.amountMinor)}</td>
-                  <td className="p-4 font-mono text-xs text-muted">{p.providerRef ?? "—"}</td>
-                  <td className="p-4"><StatusBadge status={p.status} /></td>
-                  <td className="p-4 text-xs text-muted">{formatDate(p.createdAt)}</td>
-                  <td className="p-4 text-right space-x-3 whitespace-nowrap">
-                    <button type="button" onClick={() => setSelected(p)} className="text-xs font-medium text-forest hover:underline">
-                      View
-                    </button>
-                    {p.method === "BANK_TRANSFER" && p.status === "MANUAL_REVIEW" && (
-                      <button type="button" onClick={() => handleReconcile(p)} className="text-xs font-medium text-accent hover:underline">
-                        Reconcile
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            {!loading && filtered.length === 0 && (
-              <tr><td colSpan={9} className="p-8 text-center text-muted">No payments found.</td></tr>
-            )}
-            {loading && (
-              <tr><td colSpan={9} className="p-8 text-center text-muted">Loading payments…</td></tr>
-            )}
-          </tbody>
-        </table>
+      {/* Filters & Split Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["PENDING_SPLIT", `Pending Split (${pendingTransfer.length + pendingCard.length})`],
+              ["PENDING_TRANSFER", `Bank Transfers (${pendingTransfer.length})`],
+              ["PENDING_CARD", `Card Payments (${pendingCard.length})`],
+              ["CONFIRMED", `Confirmed (${confirmedList.length})`],
+              ["REJECTED", `Rejected (${rejectedList.length})`],
+              ["ALL", `All (${baseFiltered.length})`],
+            ] as Array<[PaymentTab, string]>
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === key
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={eventFilter}
+            onChange={(e) => setEventFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700"
+          >
+            <option value="ALL">All Events</option>
+            {events.map((ev) => (
+              <option key={ev.slug} value={ev.slug}>
+                {ev.title}
+              </option>
+            ))}
+          </select>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search ref, buyer, phone..."
+            className="w-56 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+          />
+        </div>
       </div>
 
-      {selected && (
-        <AdminModal title={`Payment · ${selected.booking.reference}`} onClose={() => setSelected(null)}>
-          <div className="space-y-4 text-sm">
-            <dl className="grid grid-cols-2 gap-2 text-xs border-b border-line pb-4">
-              <dt className="text-muted">Payment ID</dt><dd className="font-mono">{selected.id}</dd>
-              <dt className="text-muted">Booking Ref</dt><dd className="font-mono font-semibold">{selected.booking.reference}</dd>
-              <dt className="text-muted">Customer</dt><dd>{selected.booking.buyerName} ({selected.booking.buyerEmail})</dd>
-              <dt className="text-muted">Event</dt><dd>{selected.booking.event.title}</dd>
-              <dt className="text-muted">Amount</dt><dd className="font-semibold text-forest">{formatLkr(selected.amountMinor)}</dd>
-              <dt className="text-muted">Method</dt><dd>{selected.method.replace(/_/g, " ")}</dd>
-              <dt className="text-muted">Provider Ref</dt><dd className="font-mono">{selected.providerRef ?? "—"}</dd>
-              <dt className="text-muted">Status</dt><dd><StatusBadge status={selected.status} /></dd>
-              <dt className="text-muted">Verified At</dt><dd>{selected.verifiedAt ? formatDate(selected.verifiedAt) : "Not verified"}</dd>
-            </dl>
-            <div className="flex justify-between">
-              {selected.method === "BANK_TRANSFER" && selected.status === "MANUAL_REVIEW" ? (
-                <Button onClick={() => handleReconcile(selected)}>Reconcile & Issue QR</Button>
-              ) : <div />}
-              <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          Loading payments...
+        </div>
+      ) : tab === "PENDING_SPLIT" ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Column 1: Bank Transfer Pending */}
+          <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/30 p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Bank Transfers Pending Verification
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Inspect uploaded bank slip URL, then confirm or reject.
+                </p>
+              </div>
+              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
+                {pendingTransfer.length}
+              </span>
             </div>
+            {pendingTransfer.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-amber-200 bg-white p-6 text-center text-xs text-slate-500">
+                No pending bank transfer receipts to verify.
+              </div>
+            ) : (
+              <div className="space-y-3">{pendingTransfer.map(renderBookingCard)}</div>
+            )}
+          </section>
+
+          {/* Column 2: Card Payments Pending */}
+          <section className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/30 p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Card Payments Pending Verification
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Money received via card checkout; confirm to issue Ticket IDs &amp; WhatsApp.
+                </p>
+              </div>
+              <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold text-sky-800">
+                {pendingCard.length}
+              </span>
+            </div>
+            {pendingCard.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-sky-200 bg-white p-6 text-center text-xs text-slate-500">
+                No pending card payments to verify.
+              </div>
+            ) : (
+              <div className="space-y-3">{pendingCard.map(renderBookingCard)}</div>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {(tab === "PENDING_TRANSFER"
+            ? pendingTransfer
+            : tab === "PENDING_CARD"
+              ? pendingCard
+              : tab === "CONFIRMED"
+                ? confirmedList
+                : tab === "REJECTED"
+                  ? rejectedList
+                  : baseFiltered
+          ).map(renderBookingCard)}
+        </div>
+      )}
+
+      {/* Pending E-Invitation Template Fee Verifications */}
+      {invitations.filter((i) => i.paymentStatus === "WAITING_CONFIRMATION").length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/40 p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Pending E-Invitation Template Fee Transfers
+              </h2>
+              <p className="text-xs text-slate-600">
+                Verify bank receipt to unlock the customer&apos;s unique invitation link &amp; unlimited WhatsApp sharing.
+              </p>
+            </div>
+            <span className="rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-800">
+              {invitations.filter((i) => i.paymentStatus === "WAITING_CONFIRMATION").length}
+            </span>
           </div>
-        </AdminModal>
+          <div className="space-y-3">
+            {invitations
+              .filter((i) => i.paymentStatus === "WAITING_CONFIRMATION")
+              .map((inv) => (
+                <div
+                  key={inv.id}
+                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-sm font-bold text-slate-900">{inv.id}</span>
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Invitation Bank Transfer
+                      </span>
+                      <p className="mt-1 text-sm font-semibold text-slate-800">
+                        {inv.coupleTitle} — {inv.templateLabel}
+                      </p>
+                      <p className="text-slate-600">
+                        Buyer: <strong>{inv.buyerName}</strong> · {inv.buyerPhone} · {inv.buyerEmail}
+                      </p>
+                    </div>
+                    <p className="text-base font-bold text-slate-900">
+                      {formatLkr(inv.feeMinor ?? 450000)}
+                    </p>
+                  </div>
+                  {inv.receiptUrl && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2">
+                      <span className="font-semibold text-amber-900">Bank Receipt: </span>
+                      <a
+                        href={inv.receiptUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sky-700 underline break-all"
+                      >
+                        {inv.receiptUrl}
+                      </a>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === inv.id}
+                      onClick={() => void handleConfirmInvitation(inv)}
+                      className="rounded-lg bg-emerald-600 px-3.5 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {busyId === inv.id ? "Confirming..." : "Confirm & Open WhatsApp"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === inv.id}
+                      onClick={() => void handleRejectInvitation(inv)}
+                      className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </section>
       )}
     </div>
   );
@@ -208,7 +613,7 @@ function PaymentsContent() {
 
 export default function AdminPaymentsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-sm text-muted">Loading payments…</div>}>
+    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading payments...</div>}>
       <PaymentsContent />
     </Suspense>
   );

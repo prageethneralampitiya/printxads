@@ -7,6 +7,7 @@ export type EventItem = {
   venue: string;
   city: string;
   summary: string;
+  imageUrl?: string;
   tiers: Tier[];
 };
 

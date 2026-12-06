@@ -20,11 +20,14 @@ export interface SectionConfig {
   enabled: boolean;
 }
 
+export type GuestInviteType = "SINGLE" | "COUPLE" | "FAMILY";
+
 export interface GuestItem {
   id: string;
   name: string;
   phone: string;
   partySize: number;
+  inviteType?: GuestInviteType;
   table: string;
   rsvp: "PENDING" | "ACCEPTED" | "DECLINED";
   token: string;
@@ -66,6 +69,11 @@ export interface InvitePlatformState {
   guests: GuestItem[];
   tasks: TaskItem[];
   budget: BudgetItem[];
+  paymentStatus?: "UNPAID" | "WAITING_CONFIRMATION" | "CONFIRMED" | "REJECTED";
+  publishedSlug?: string;
+  bookingRef?: string;
+  paymentMethod?: "CARD_SANDBOX" | "BANK_TRANSFER";
+  receiptUrl?: string;
 }
 
 export const PLATFORM_TEMPLATES = [
@@ -92,6 +100,14 @@ export const PLATFORM_TEMPLATES = [
   { id: "chapel-ivory", label: "Chapel Rose & Ivory", bgFront: "#fdfbf7", bgDetails: "#fefcf9", accent: "#b55e35", gold: "#d1b58a", entryType: "envelope" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
   { id: "cinematic-golden", label: "Cinematic Golden", bgFront: "#1a1308", bgDetails: "#1f1b10", accent: "#fbbf24", gold: "#f59e0b", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
 ];
+
+export function getTemplateFeeMinor(templateId: string): number {
+  const tpl = PLATFORM_TEMPLATES.find((t) => t.id === templateId);
+  if (!tpl) return 450000; // LKR 4,500
+  if (tpl.layoutStyle === "video-cinema") return 650000; // LKR 6,500
+  if (tpl.layoutStyle === "luxury-mobile") return 450000; // LKR 4,500
+  return 350000; // LKR 3,500
+}
 
 export const DEFAULT_PLATFORM_STATE: InvitePlatformState = {
   templateId: "ivory-nilame",

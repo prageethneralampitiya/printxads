@@ -73,6 +73,16 @@ export function clearCart(): void {
   saveCart([]);
 }
 
+export function loadAllLocalOrders(): LocalOrderRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ORDERS_KEY);
+    return raw ? (JSON.parse(raw) as LocalOrderRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function saveLocalOrder(order: LocalOrderRecord): void {
   if (typeof window === "undefined") return;
   try {
@@ -80,6 +90,11 @@ export function saveLocalOrder(order: LocalOrderRecord): void {
     const list: LocalOrderRecord[] = raw ? (JSON.parse(raw) as LocalOrderRecord[]) : [];
     list.unshift(order);
     window.localStorage.setItem(ORDERS_KEY, JSON.stringify(list.slice(0, 25)));
+    void fetch("/api/orders/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "print_order", order }),
+    }).catch(() => undefined);
   } catch {
     // ignore storage errors
   }
