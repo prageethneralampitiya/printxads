@@ -55,7 +55,7 @@ describe("Frontend Checkout -> PostgreSQL Backend -> TicketViewer Integration", 
       tiers: [{ id: "tier_1", code: "GA", name: "General", priceMinor: 250000, available: 20, perOrderMax: 6 }],
     };
 
-    const storedBookings = new Map<string, any>();
+    const storedBookings = new Map<string, Record<string, unknown>>();
 
     global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
