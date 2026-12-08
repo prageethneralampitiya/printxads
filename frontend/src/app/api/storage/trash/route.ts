@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getAdminSession } from "@/lib/admin-auth";
 import {
   TRASH_TTL_MS,
   type TrashedImage,
@@ -10,6 +11,10 @@ import {
 } from "@/lib/r2";
 
 export async function GET() {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+  }
   if (!isR2Configured()) {
     return NextResponse.json({ configured: false, items: [], purgedCount: 0 });
   }
@@ -18,6 +23,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+  }
   if (!isR2Configured()) {
     return NextResponse.json({ configured: false, items: [] }, { status: 503 });
   }

@@ -1,14 +1,85 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useHomeConfig } from "@/lib/home-config";
 import { UI_COPY, useLang } from "@/lib/i18n";
 
 export function Footer() {
-  const { shop } = useHomeConfig();
+  const { shop, testimonials } = useHomeConfig();
   const [lang] = useLang();
   const copy = UI_COPY[lang];
   const wa = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
+  const cards = testimonials ?? [];
+
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const pausedRef = useRef(false);
+  const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || cards.length === 0) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    const speedPxPerSec = 38;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+
+      if (!pausedRef.current && !dragStateRef.current.active) {
+        el.scrollLeft += speedPxPerSec * dt;
+        const half = el.scrollWidth / 2;
+        if (half > 0 && el.scrollLeft >= half) {
+          el.scrollLeft -= half;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [cards.length]);
+
+  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    const el = scrollerRef.current;
+    if (!el) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+    };
+    setIsDragging(true);
+    el.setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const el = scrollerRef.current;
+    if (!el || !dragStateRef.current.active) return;
+    const dx = e.clientX - dragStateRef.current.startX;
+    let next = dragStateRef.current.scrollLeft - dx;
+    const half = el.scrollWidth / 2;
+    if (half > 0) {
+      if (next < 0) next += half;
+      else if (next >= half) next -= half;
+    }
+    el.scrollLeft = next;
+  }
+
+  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const el = scrollerRef.current;
+    dragStateRef.current.active = false;
+    setIsDragging(false);
+    if (el && el.hasPointerCapture(e.pointerId)) {
+      el.releasePointerCapture(e.pointerId);
+    }
+  }
 
   return (
     <footer className="relative overflow-hidden border-t border-white/10 bg-[#0e0e11] text-white/85">
@@ -17,6 +88,72 @@ export function Footer() {
         style={{ backgroundColor: "#5b46f6" }}
         aria-hidden="true"
       />
+
+      {/* Auto-Scrolling & Draggable Client Comment Cards */}
+      {cards.length > 0 && (
+        <div className="relative z-10 border-b border-white/10 py-12">
+          <div className="container-x mb-4 text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#a799ff]">
+              Client Stories &amp; Reviews
+            </p>
+            <h2 className="mt-1 font-display text-2xl font-bold text-white">
+              Trusted Across Sri Lanka
+            </h2>
+          </div>
+
+          <div
+            ref={scrollerRef}
+            onMouseEnter={() => {
+              pausedRef.current = true;
+            }}
+            onMouseLeave={() => {
+              pausedRef.current = false;
+            }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className={`w-full select-none overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              isDragging ? "cursor-grabbing" : "cursor-grab"
+            }`}
+          >
+            <div className="flex w-max gap-6 px-4">
+              {[...cards, ...cards].map((card, idx) => (
+                <div key={`${card.id}-${idx}`} className="w-[270px] shrink-0 pt-10">
+                  <article className="relative flex h-full flex-col items-center justify-between rounded-3xl border border-white/12 bg-[#16161c] px-5 pb-5 pt-14 text-center shadow-[0_14px_34px_rgba(0,0,0,0.4)] transition-colors hover:border-[#5b46f6]/50">
+                    {/* Floating Circular Image */}
+                    <div className="pointer-events-none absolute -top-9 left-1/2 h-[74px] w-[74px] -translate-x-1/2 overflow-hidden rounded-full border-4 border-[#0e0e11] bg-[#22222c] shadow-lg ring-2 ring-white/15">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={card.imageUrl || "/images/hero-main.jpg"}
+                        alt={card.name}
+                        draggable={false}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-white">
+                        {card.name}
+                      </h3>
+                      <p className="mt-2.5 text-xs leading-relaxed text-white/70 line-clamp-4">
+                        {card.comment}
+                      </p>
+                    </div>
+
+                    {card.badge && (
+                      <span className="mt-4 inline-flex items-center rounded-full border border-white/15 bg-white/95 px-4 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0e0e11] shadow-sm">
+                        {card.badge}
+                      </span>
+                    )}
+                  </article>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="container-x relative z-10 grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
           <p className="flex items-center gap-2 font-display text-xl tracking-[0.18em] text-white">
@@ -43,7 +180,6 @@ export function Footer() {
             <li><Link className="text-white/75 hover:text-white" href="/studio">{copy.footer.designStudio}</Link></li>
             <li><Link className="text-white/75 hover:text-white" href="/invitations">{copy.nav.invitations}</Link></li>
             <li><Link className="text-white/75 hover:text-white" href="/track">{copy.nav.track}</Link></li>
-            <li><Link className="text-white/75 hover:text-white" href="/admin">{copy.footer.adminDashboard}</Link></li>
           </ul>
         </nav>
         <div>

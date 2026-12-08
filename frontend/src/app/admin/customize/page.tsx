@@ -29,7 +29,7 @@ import {
 import { ProductEditorModal } from "./ProductEditorModal";
 import { ToastBanner } from "../AdminUi";
 
-type TabId = "hero" | "circular" | "ecosystem" | "workflow" | "products" | "works" | "shop";
+type TabId = "hero" | "circular" | "ecosystem" | "workflow" | "products" | "works" | "testimonials" | "shop";
 
 export default function AdminCustomizePage() {
   const [config, setConfig] = useState<HomeSiteConfig>(DEFAULT_HOME_CONFIG);
@@ -216,6 +216,22 @@ export default function AdminCustomizePage() {
     });
   }
 
+  function addTestimonialCard() {
+    setConfig({
+      ...config,
+      testimonials: [
+        ...(config.testimonials ?? []),
+        {
+          id: `t-${Date.now()}`,
+          name: "Customer Name · City",
+          comment: "Write the client review or comment shown on the auto-scrolling footer card.",
+          badge: "Verified Client",
+          imageUrl: "/images/hero-main.jpg",
+        },
+      ],
+    });
+  }
+
   function addStepItem() {
     const nextNum = String(config.steps.length + 1).padStart(2, "0");
     setConfig({
@@ -307,7 +323,8 @@ export default function AdminCustomizePage() {
             ["workflow", "4. Workflow & Formats"],
             ["products", "5. Print Shop Products"],
             ["works", "6. Our Works Gallery"],
-            ["shop", "7. Brand & Shop Info"],
+            ["testimonials", "7. Footer Comment Cards"],
+            ["shop", "8. Brand & Shop Info"],
           ] as [TabId, string][]
         ).map(([id, label]) => (
           <button
@@ -1549,6 +1566,135 @@ export default function AdminCustomizePage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "testimonials" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-line bg-paper p-5">
+            <div>
+              <h3 className="font-display text-xl text-forest">
+                Footer Auto-Scrolling Comment Cards
+              </h3>
+              <p className="mt-1 text-xs text-muted">
+                These cards with circular photos scroll automatically in the site footer. Only admins can add or edit them.
+              </p>
+            </div>
+            <Button type="button" onClick={addTestimonialCard}>
+              + Add Comment Card
+            </Button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {(config.testimonials ?? []).map((item, idx) => (
+              <div
+                key={item.id}
+                className="space-y-3 rounded-sm border border-line bg-paper p-4"
+              >
+                <div className="flex items-center justify-between border-b border-line pb-2">
+                  <div className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.imageUrl || "/images/hero-main.jpg"}
+                      alt={item.name}
+                      className="h-11 w-11 rounded-full border border-line object-cover"
+                    />
+                    <span className="text-xs font-semibold uppercase tracking-wider text-forest">
+                      Card #{idx + 1}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfig({
+                        ...config,
+                        testimonials: (config.testimonials ?? []).filter((x) => x.id !== item.id),
+                      })
+                    }
+                    className="text-xs font-medium text-danger hover:underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                <TextField
+                  label="Client Name / Title"
+                  name={`testimonial-name-${item.id}`}
+                  value={item.name}
+                  onChange={(e) => {
+                    const next = [...(config.testimonials ?? [])];
+                    next[idx] = { ...item, name: e.target.value };
+                    setConfig({ ...config, testimonials: next });
+                  }}
+                />
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-forest">
+                    Comment / Review
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={item.comment}
+                    onChange={(e) => {
+                      const next = [...(config.testimonials ?? [])];
+                      next[idx] = { ...item, comment: e.target.value };
+                      setConfig({ ...config, testimonials: next });
+                    }}
+                    className="w-full rounded-sm border border-line bg-white px-3 py-2 text-sm text-forest"
+                  />
+                </div>
+
+                <TextField
+                  label="Bottom Pill Label"
+                  name={`testimonial-badge-${item.id}`}
+                  value={item.badge}
+                  onChange={(e) => {
+                    const next = [...(config.testimonials ?? [])];
+                    next[idx] = { ...item, badge: e.target.value };
+                    setConfig({ ...config, testimonials: next });
+                  }}
+                />
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-forest">
+                    Circular Image (Upload or URL)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const uploaded = await uploadMediaFile(file, "media");
+                        const next = [...(config.testimonials ?? [])];
+                        next[idx] = { ...item, imageUrl: uploaded.url };
+                        setConfig({ ...config, testimonials: next });
+                        setToast({ msg: "Card image uploaded! Click Save Changes to publish.", type: "success" });
+                      } catch (err) {
+                        setToast({
+                          msg: err instanceof Error ? err.message : "Upload failed.",
+                          type: "error",
+                        });
+                      }
+                    }}
+                    className="block w-full text-xs text-muted file:mr-3 file:rounded-sm file:border-0 file:bg-forest file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  />
+                  <input
+                    type="url"
+                    value={item.imageUrl}
+                    onChange={(e) => {
+                      const next = [...(config.testimonials ?? [])];
+                      next[idx] = { ...item, imageUrl: e.target.value };
+                      setConfig({ ...config, testimonials: next });
+                    }}
+                    placeholder="/images/hero-main.jpg or https://..."
+                    className="w-full rounded-sm border border-line bg-white px-3 py-1.5 text-xs text-forest"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

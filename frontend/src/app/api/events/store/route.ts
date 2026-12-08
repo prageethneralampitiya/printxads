@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { EventItem } from "@/data/events";
+import { getAdminSession } from "@/lib/admin-auth";
 import { sendBrevoEmail } from "@/lib/brevo";
 import {
   buildWhatsAppConfirmUrl,
@@ -18,6 +19,13 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const includeBookings = searchParams.get("bookings") === "1";
+
+    if (includeBookings) {
+      const admin = await getAdminSession();
+      if (!admin) {
+        return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+      }
+    }
 
     const { data: events } = await loadEventsWithETag();
     if (!includeBookings) {
@@ -38,6 +46,11 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const admin = await getAdminSession();
+    if (!admin) {
+      return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+    }
+
     const body = (await req.json()) as {
       action?: string;
       event?: EventItem;

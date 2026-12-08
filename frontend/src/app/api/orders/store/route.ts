@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
+import { getAdminSession } from "@/lib/admin-auth";
 import { sendBrevoEmail } from "@/lib/brevo";
 import { getActiveEventStore } from "@/lib/events-r2";
 import type { GuestItem, InvitePlatformState } from "@/lib/invite-platform-store";
@@ -24,14 +25,39 @@ export async function GET(req: Request) {
     if (slug) {
       const inv = await loadInvitationBySlug(slug);
       if (!inv) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
-      return NextResponse.json({ invitation: inv }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        {
+          invitation: {
+            id: inv.id,
+            slug: inv.slug,
+            coupleTitle: inv.coupleTitle,
+            paymentStatus: inv.paymentStatus,
+            snapshot: inv.snapshot ? { ...inv.snapshot, receiptUrl: undefined } : undefined,
+          },
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     if (ref) {
       const { data } = await loadListWithETag<StoredInvitationOrder>(INVITATIONS_KEY);
       const inv = data.find((i) => i.id === ref);
       if (!inv) return NextResponse.json({ error: "Invitation booking not found" }, { status: 404 });
-      return NextResponse.json({ invitation: inv }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        {
+          invitation: {
+            id: inv.id,
+            slug: inv.slug,
+            paymentStatus: inv.paymentStatus,
+          },
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const admin = await getAdminSession();
+    if (!admin) {
+      return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
     }
 
     const [printRes, invRes] = await Promise.all([
@@ -221,6 +247,10 @@ export async function POST(req: Request) {
     }
 
     if (body.type === "confirm_invitation" && body.invitationId) {
+      const admin = await getAdminSession();
+      if (!admin) {
+        return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+      }
       for (let attempt = 0; attempt < 5; attempt++) {
         const { data, etag } = await loadListWithETag<StoredInvitationOrder>(INVITATIONS_KEY);
         const idx = data.findIndex((i) => i.id === body.invitationId);
@@ -262,6 +292,10 @@ export async function POST(req: Request) {
     }
 
     if (body.type === "reject_invitation" && body.invitationId) {
+      const admin = await getAdminSession();
+      if (!admin) {
+        return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+      }
       for (let attempt = 0; attempt < 5; attempt++) {
         const { data, etag } = await loadListWithETag<StoredInvitationOrder>(INVITATIONS_KEY);
         const idx = data.findIndex((i) => i.id === body.invitationId);

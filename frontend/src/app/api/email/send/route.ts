@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getAdminSession } from "@/lib/admin-auth";
 import {
   type TicketBookingStage,
   buildPaymentReceiptEmail,
@@ -9,6 +10,10 @@ import {
 
 export async function POST(req: Request) {
   try {
+    const admin = await getAdminSession();
+    if (!admin) {
+      return NextResponse.json({ ok: false, error: "Admin authentication required." }, { status: 401 });
+    }
     const body = (await req.json()) as {
       type?: "ticket_booking_update" | "payment_receipt" | "print_order_update";
       toEmail?: string;

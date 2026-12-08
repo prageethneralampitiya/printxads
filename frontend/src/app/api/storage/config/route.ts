@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getAdminSession } from "@/lib/admin-auth";
 import { getJsonFromR2, isR2Configured, uploadToR2 } from "@/lib/r2";
 
 const HOME_KEY = "config/home.json";
@@ -16,6 +17,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const admin = await getAdminSession();
+  if (!admin) {
+    return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+  }
   if (!isR2Configured()) {
     return NextResponse.json(
       { error: "Cloudflare R2 is not configured yet.", configured: false },

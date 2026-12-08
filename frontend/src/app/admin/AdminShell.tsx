@@ -67,8 +67,30 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   async function refreshBadge() {
     try {
-      const res = await fetchAllPayments();
-      setPendingPayments(res.items.filter((p) => p.status === "MANUAL_REVIEW").length);
+      const [evRes, ordRes] = await Promise.all([
+        fetch("/api/events/store?bookings=1", { cache: "no-store", credentials: "include" }),
+        fetch("/api/orders/store", { cache: "no-store", credentials: "include" }),
+      ]);
+      let count = 0;
+      if (evRes.ok) {
+        const evData = (await evRes.json()) as {
+          bookings?: Array<{ status: string }>;
+        };
+        count += (evData.bookings ?? []).filter(
+          (b) =>
+            b.status === "WAITING_CONFIRMATION" ||
+            b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM",
+        ).length;
+      }
+      if (ordRes.ok) {
+        const ordData = (await ordRes.json()) as {
+          invitations?: Array<{ paymentStatus?: string }>;
+        };
+        count += (ordData.invitations ?? []).filter(
+          (i) => i.paymentStatus === "WAITING_CONFIRMATION",
+        ).length;
+      }
+      setPendingPayments(count);
     } catch {
       // Ignore if role does not have payment read access
     }

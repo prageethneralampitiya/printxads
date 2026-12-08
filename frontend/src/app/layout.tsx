@@ -8,6 +8,9 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
+import { HomeConfigProvider } from "@/components/HomeConfigProvider";
+import type { HomeSiteConfig } from "@/lib/home-config";
+import { getJsonFromR2 } from "@/lib/r2";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://printxads.lk"),
@@ -111,6 +114,7 @@ const jsonLd = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const hdrs = await headers(); // opts into dynamic rendering so the CSP nonce applies to framework scripts
   const nonce = hdrs.get("x-nonce") ?? undefined;
+  const initialHomeConfig = await getJsonFromR2<Partial<HomeSiteConfig>>("config/home.json");
   return (
     <html lang="en">
       <body className="min-h-screen flex flex-col">
@@ -123,9 +127,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:bg-forest focus:px-4 focus:py-2 focus:text-ivory">
           Skip to content
         </a>
-        <Header />
-        <main id="main" className="flex-1">{children}</main>
-        <Footer />
+        <HomeConfigProvider initialRemoteConfig={initialHomeConfig}>
+          <Header />
+          <main id="main" className="flex-1">{children}</main>
+          <Footer />
+        </HomeConfigProvider>
       </body>
     </html>
   );

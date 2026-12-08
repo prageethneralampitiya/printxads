@@ -153,6 +153,7 @@ export function CircularSlider() {
           display: flex;
           align-items: center;
           justify-content: center;
+          gap: 40px;
           width: 100%;
           max-width: 1120px;
         }
@@ -180,7 +181,7 @@ export function CircularSlider() {
 
         .px-slide-text-wrap {
           position: relative;
-          margin-left: -130px;
+          margin-left: 0;
           z-index: 3;
           transition: opacity 0.25s ease, transform 0.3s ease;
         }

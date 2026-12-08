@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { fetchRemoteConfig, pushRemoteConfig } from "@/lib/storage-client";
+
+export const HomeConfigContext = createContext<HomeSiteConfig | null>(null);
 
 export interface HeroSlideConfig {
   id: string;
@@ -66,6 +68,14 @@ export interface WorkGalleryItem {
   row: 1 | 2 | 3;
 }
 
+export interface TestimonialCardConfig {
+  id: string;
+  name: string;
+  comment: string;
+  badge: string;
+  imageUrl: string;
+}
+
 export interface ShopInfoConfig {
   logoUrl: string;
   brandName: string;
@@ -96,6 +106,7 @@ export interface HomeSiteConfig {
   worksHeading: string;
   worksSubtitle: string;
   worksGallery: WorkGalleryItem[];
+  testimonials: TestimonialCardConfig[];
   shop: ShopInfoConfig;
 }
 
@@ -350,6 +361,36 @@ export const DEFAULT_HOME_CONFIG: HomeSiteConfig = {
     { id: "w-11", img: "/images/event-live.jpg", title: "PVC ID & QR Cards", row: 3 },
     { id: "w-12", img: "/images/hero-main.jpg", title: "Name & Light Boards", row: 3 },
   ],
+  testimonials: [
+    {
+      id: "t-1",
+      name: "N. Perera · Tuition Academy",
+      comment: "All our seminar cover pages, leaflets, and attendance QR passes were delivered on time with sharp print quality.",
+      badge: "Tuition Printing",
+      imageUrl: "/images/print-craft.jpg",
+    },
+    {
+      id: "t-2",
+      name: "D. Jayasinghe · Event Lead",
+      comment: "Sold out 1,200 concert tickets without a single duplicate seat. Instant email receipts and WhatsApp confirmation worked smoothly.",
+      badge: "Event Ticketing",
+      imageUrl: "/images/event-live.jpg",
+    },
+    {
+      id: "t-3",
+      name: "K. & S. Silva · Colombo",
+      comment: "Our luxury wedding e-invitation looked breathtaking on mobile. Sending personalized WhatsApp links to 300 families took minutes.",
+      badge: "E-Invitations",
+      imageUrl: "/images/invite-craft.jpg",
+    },
+    {
+      id: "t-4",
+      name: "R. Fernando · Brand Store",
+      comment: "Banners, die-cut stickers, and PVC staff ID cards came out clean and color-accurate. Best local print partner.",
+      badge: "Commercial Print",
+      imageUrl: "/images/hero-main.jpg",
+    },
+  ],
   shop: {
     logoUrl: "",
     brandName: "PRINT X ADS.LK",
@@ -365,23 +406,28 @@ export const DEFAULT_HOME_CONFIG: HomeSiteConfig = {
 const STORAGE_KEY = "printx_home_config_v1";
 const UPDATE_EVENT = "printx-home-config-updated";
 
+export function mergeHomeConfig(parsed: Partial<HomeSiteConfig> | null | undefined): HomeSiteConfig {
+  if (!parsed || typeof parsed !== "object") return DEFAULT_HOME_CONFIG;
+  return {
+    ...DEFAULT_HOME_CONFIG,
+    ...parsed,
+    heroSlides: parsed.heroSlides?.length ? parsed.heroSlides : DEFAULT_HOME_CONFIG.heroSlides,
+    circularSlides: parsed.circularSlides?.length ? parsed.circularSlides : DEFAULT_HOME_CONFIG.circularSlides,
+    ecosystemCards: parsed.ecosystemCards?.length ? parsed.ecosystemCards : DEFAULT_HOME_CONFIG.ecosystemCards,
+    steps: parsed.steps?.length ? parsed.steps : DEFAULT_HOME_CONFIG.steps,
+    formats: parsed.formats?.length ? parsed.formats : DEFAULT_HOME_CONFIG.formats,
+    worksGallery: parsed.worksGallery?.length ? parsed.worksGallery : DEFAULT_HOME_CONFIG.worksGallery,
+    testimonials: parsed.testimonials?.length ? parsed.testimonials : DEFAULT_HOME_CONFIG.testimonials,
+    shop: { ...DEFAULT_HOME_CONFIG.shop, ...(parsed.shop ?? {}) },
+  };
+}
+
 export function loadHomeConfig(): HomeSiteConfig {
   if (typeof window === "undefined") return DEFAULT_HOME_CONFIG;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_HOME_CONFIG;
-    const parsed = JSON.parse(raw) as Partial<HomeSiteConfig>;
-    return {
-      ...DEFAULT_HOME_CONFIG,
-      ...parsed,
-      heroSlides: parsed.heroSlides?.length ? parsed.heroSlides : DEFAULT_HOME_CONFIG.heroSlides,
-      circularSlides: parsed.circularSlides?.length ? parsed.circularSlides : DEFAULT_HOME_CONFIG.circularSlides,
-      ecosystemCards: parsed.ecosystemCards?.length ? parsed.ecosystemCards : DEFAULT_HOME_CONFIG.ecosystemCards,
-      steps: parsed.steps?.length ? parsed.steps : DEFAULT_HOME_CONFIG.steps,
-      formats: parsed.formats?.length ? parsed.formats : DEFAULT_HOME_CONFIG.formats,
-      worksGallery: parsed.worksGallery?.length ? parsed.worksGallery : DEFAULT_HOME_CONFIG.worksGallery,
-      shop: { ...DEFAULT_HOME_CONFIG.shop, ...(parsed.shop ?? {}) },
-    };
+    return mergeHomeConfig(JSON.parse(raw) as Partial<HomeSiteConfig>);
   } catch {
     return DEFAULT_HOME_CONFIG;
   }
@@ -403,10 +449,19 @@ export function resetHomeConfig(): HomeSiteConfig {
 }
 
 export function useHomeConfig(): HomeSiteConfig {
-  const [config, setConfig] = useState<HomeSiteConfig>(DEFAULT_HOME_CONFIG);
+  const serverInitial = useContext(HomeConfigContext);
+  const [config, setConfig] = useState<HomeSiteConfig>(() => serverInitial ?? DEFAULT_HOME_CONFIG);
 
   useEffect(() => {
-    setConfig(loadHomeConfig());
+    if (serverInitial) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(serverInitial));
+      } catch {
+        // ignore storage errors
+      }
+    } else {
+      setConfig(loadHomeConfig());
+    }
     const sync = () => setConfig(loadHomeConfig());
     window.addEventListener(UPDATE_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -422,7 +477,7 @@ export function useHomeConfig(): HomeSiteConfig {
       window.removeEventListener(UPDATE_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [serverInitial]);
 
   return config;
 }

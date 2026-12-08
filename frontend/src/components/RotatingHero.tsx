@@ -171,7 +171,7 @@ export function RotatingHero() {
           </p>
 
           <div className="mt-2 flex min-h-[4.75rem] items-center">
-            <h1 className="font-display text-[34px] font-extrabold leading-[1.08] tracking-normal text-[#F5F3FF] line-clamp-2 sm:text-[38px]">
+            <h1 className="font-display text-[34px] font-extrabold leading-[1.18] pb-1 tracking-normal text-[#F5F3FF] sm:text-[38px]">
               {current.title}
             </h1>
           </div>
@@ -363,7 +363,7 @@ export function RotatingHero() {
               style={{ perspective: "1000px" }}
             >
               <h1
-                className="font-display text-[clamp(2.25rem,5.2vw,5.25rem)] font-extrabold leading-[1.02] tracking-tight text-[#F5F3FF] drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)] line-clamp-2"
+                className="font-display text-[clamp(2.25rem,5.2vw,5.25rem)] font-extrabold leading-[1.15] pb-2 tracking-tight text-[#F5F3FF] drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)]"
                 style={{
                   fontWeight: 800,
                   letterSpacing: "-0.025em",

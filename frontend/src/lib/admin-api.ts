@@ -30,19 +30,38 @@ export interface StaffUser {
   role: string;
 }
 
-export function staffLogin(payload: { email: string; password: string }) {
-  return adminRequest<{ user: StaffUser }>("/auth/login", {
+export async function staffLogin(payload: { email: string; password: string }) {
+  const res = await fetch("/api/admin/auth", {
     method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  const data = (await res.json().catch(() => ({}))) as { user?: StaffUser; error?: string };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error ?? "Invalid credentials.");
+  }
+  return { user: data.user };
 }
 
-export function staffLogout() {
-  return adminRequest<{ ok: boolean }>("/auth/logout", { method: "POST" });
+export async function staffLogout() {
+  const res = await fetch("/api/admin/auth", {
+    method: "DELETE",
+    credentials: "include",
+  });
+  return { ok: res.ok };
 }
 
-export function fetchStaffMe() {
-  return adminRequest<{ user: StaffUser }>("/auth/me");
+export async function fetchStaffMe() {
+  const res = await fetch("/api/admin/auth", {
+    credentials: "include",
+    cache: "no-store",
+  });
+  const data = (await res.json().catch(() => ({}))) as { user?: StaffUser; error?: string };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error ?? "Unauthorized");
+  }
+  return { user: data.user };
 }
 
 // ─── Events & Ticket Categories (Tiers) ───────────────────────────────────────
