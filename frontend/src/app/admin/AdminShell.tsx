@@ -67,22 +67,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   async function refreshBadge() {
     try {
-      const [evRes, ordRes] = await Promise.all([
-        fetch("/api/events/store?bookings=1", { cache: "no-store", credentials: "include" }),
-        fetch("/api/orders/store", { cache: "no-store", credentials: "include" }),
+      const [bookingsRes, ordRes] = await Promise.all([
+        fetchAllPayments().catch(() => ({ isSandbox: true, provider: "PAYHERE", items: [] })),
+        fetch("/api/orders/store", { cache: "no-store", credentials: "include" }).catch(() => null),
       ]);
-      let count = 0;
-      if (evRes.ok) {
-        const evData = (await evRes.json()) as {
-          bookings?: Array<{ status: string }>;
-        };
-        count += (evData.bookings ?? []).filter(
-          (b) =>
-            b.status === "WAITING_CONFIRMATION" ||
-            b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM",
-        ).length;
-      }
-      if (ordRes.ok) {
+      let count = (bookingsRes.items ?? []).filter(
+        (p) => p.status === "MANUAL_REVIEW" || p.status === "PENDING",
+      ).length;
+      if (ordRes && ordRes.ok) {
         const ordData = (await ordRes.json()) as {
           invitations?: Array<{ paymentStatus?: string }>;
         };

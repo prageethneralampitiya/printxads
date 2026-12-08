@@ -152,6 +152,7 @@ model Event {
   venue        String
   city         String
   summary      String
+  imageUrl     String?
   approvalMode ApprovalMode @default(AUTOMATIC)
   isPublished  Boolean      @default(true)
   createdAt    DateTime     @default(now())
@@ -286,6 +287,7 @@ model Payment {
   currency        String        @default("LKR")
   providerRef     String?       @unique
   providerEventId String?       @unique
+  receiptUrl      String?
   verifiedAt      DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt

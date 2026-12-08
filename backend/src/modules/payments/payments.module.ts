@@ -96,13 +96,25 @@ export class PaymentsService {
     const currency = booking.currency ?? "LKR";
 
     const baseUrl = process.env.PUBLIC_APP_URL ?? "http://localhost:3000";
-    // Sanitize redirect URLs: strictly allow only same-origin relative paths or verified app origin
+    const allowedOrigins = new Set<string>();
+    for (const candidate of [
+      baseUrl,
+      process.env.FRONTEND_APP_URL,
+      ...(process.env.CORS_ORIGIN ?? "").split(",").map((s) => s.trim()),
+    ]) {
+      if (!candidate) continue;
+      try {
+        allowedOrigins.add(new URL(candidate).origin);
+      } catch {
+        // ignore invalid origin
+      }
+    }
+    // Sanitize redirect URLs: strictly allow only same-origin relative paths or verified app origins
     const sanitizeUrl = (url?: string, fallback = "") => {
       if (!url) return fallback;
       try {
         const parsed = new URL(url, baseUrl);
-        const baseParsed = new URL(baseUrl);
-        if (parsed.origin !== baseParsed.origin) return fallback;
+        if (!allowedOrigins.has(parsed.origin)) return fallback;
         return parsed.toString();
       } catch {
         return fallback;
@@ -380,8 +392,11 @@ export class PaymentsService {
       include: { booking: { include: { event: { include: { organizer: true } }, tickets: true } } },
     });
     if (!payment) throw new NotFoundException("Payment not found.");
-    if (payment.method !== "BANK_TRANSFER" || payment.status !== "MANUAL_REVIEW") {
-      throw new BadRequestException("Payment is not awaiting bank reconciliation.");
+    const isSandbox = process.env.NODE_ENV !== "production" || process.env.PAYMENT_SANDBOX === "true";
+    const isPendingBank = payment.method === "BANK_TRANSFER" && payment.status === "MANUAL_REVIEW";
+    const isPendingSandboxCard = isSandbox && payment.method === "CARD_GATEWAY" && payment.status === "PENDING";
+    if (!isPendingBank && !isPendingSandboxCard) {
+      throw new BadRequestException("Payment is not awaiting manual verification or sandbox confirmation.");
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -519,7 +534,7 @@ export class PaymentsController {
 
   @Post(":id/reconcile")
   @UseGuards(StaffAuthGuard, RolesGuard)
-  @Roles("FINANCE_STAFF")
+  @Roles("FINANCE_STAFF", "EVENT_MANAGER")
   @HttpCode(200)
   reconcile(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
     return this.payments.approveBankTransfer(id, req.staff!.userId, req.staff!.role);

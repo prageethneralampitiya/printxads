@@ -86,6 +86,7 @@ export interface AdminEvent {
   venue: string;
   city: string;
   summary: string;
+  imageUrl?: string | null;
   approvalMode: "AUTOMATIC" | "MANUAL" | "HYBRID";
   isPublished: boolean;
   createdAt: string;
@@ -94,8 +95,26 @@ export interface AdminEvent {
   tiers: AdminTier[];
 }
 
+export interface AdminEventStats {
+  eventId: string;
+  title: string;
+  tiers: Array<{
+    name: string;
+    capacity: number;
+    available: number;
+    sold: number;
+  }>;
+  totalBookings: number;
+  confirmedBookings: number;
+  confirmedRevenueMinor: number;
+}
+
 export function fetchAdminEvents() {
   return adminRequest<AdminEvent[]>("/admin/events");
+}
+
+export function fetchAdminEventStats(id: string) {
+  return adminRequest<AdminEventStats>(`/admin/events/${id}/stats`);
 }
 
 export function createAdminEvent(payload: {
@@ -106,6 +125,7 @@ export function createAdminEvent(payload: {
   venue: string;
   city: string;
   summary: string;
+  imageUrl?: string;
   approvalMode?: "AUTOMATIC" | "MANUAL" | "HYBRID";
   isPublished?: boolean;
   tiers: Array<{
@@ -130,6 +150,7 @@ export function updateAdminEvent(
     venue: string;
     city: string;
     summary: string;
+    imageUrl: string;
     approvalMode: "AUTOMATIC" | "MANUAL" | "HYBRID";
     isPublished: boolean;
   }>,
@@ -199,6 +220,7 @@ export interface AdminBooking {
     status: "PENDING" | "CAPTURED" | "FAILED" | "MANUAL_REVIEW" | "REFUNDED";
     amountMinor: number;
     providerRef: string | null;
+    receiptUrl?: string | null;
     verifiedAt: string | null;
     createdAt: string;
   }>;
@@ -255,6 +277,19 @@ export function checkInAttendee(ticketId: string) {
     `/ticketing/admin/tickets/${ticketId}/checkin`,
     { method: "POST" },
   );
+}
+
+export function checkInByQrToken(qrToken: string) {
+  return adminRequest<{
+    admitted: boolean;
+    code: string;
+    tierName: string;
+    buyerName: string;
+    bookingReference: string;
+  }>("/ticketing/checkin", {
+    method: "POST",
+    body: JSON.stringify({ qrToken }),
+  });
 }
 
 // ─── Payments ─────────────────────────────────────────────────────────────────

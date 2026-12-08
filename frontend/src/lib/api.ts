@@ -37,18 +37,21 @@ export interface ApiEvent {
   venue: string;
   city: string;
   summary: string;
+  imageUrl?: string | null;
+  isPublished?: boolean;
   organizer: { name: string };
   tiers: Array<{
     id: string;
     code: string;
     name: string;
     priceMinor: number;
+    capacity?: number;
     available: number;
     perOrderMax: number;
   }>;
 }
 
-export function mapApiEvent(e: ApiEvent): EventItem & { id: string } {
+export function mapApiEvent(e: ApiEvent): EventItem & { id: string; isPublished?: boolean } {
   return {
     id: e.id,
     slug: e.slug,
@@ -58,6 +61,8 @@ export function mapApiEvent(e: ApiEvent): EventItem & { id: string } {
     venue: e.venue,
     city: e.city,
     summary: e.summary,
+    imageUrl: e.imageUrl ?? undefined,
+    isPublished: e.isPublished,
     tiers: e.tiers.map((t) => ({
       id: t.id,
       name: t.name,
@@ -132,7 +137,7 @@ export function submitContact(payload: { name: string; email: string; message: s
   });
 }
 
-export async function fetchEvents(): Promise<(EventItem & { id?: string })[] | null> {
+export async function fetchEvents(): Promise<(EventItem & { id: string })[] | null> {
   try {
     const list = await request<ApiEvent[]>("/events", { cache: "no-store" });
     return list.map(mapApiEvent);
@@ -141,7 +146,7 @@ export async function fetchEvents(): Promise<(EventItem & { id?: string })[] | n
   }
 }
 
-export async function fetchEvent(slug: string): Promise<(EventItem & { id?: string }) | null> {
+export async function fetchEvent(slug: string): Promise<(EventItem & { id: string }) | null> {
   try {
     const item = await request<ApiEvent>(`/events/${encodeURIComponent(slug)}`, { cache: "no-store" });
     return mapApiEvent(item);
@@ -150,11 +155,34 @@ export async function fetchEvent(slug: string): Promise<(EventItem & { id?: stri
   }
 }
 
+export async function fetchEventStrict(
+  slug: string,
+): Promise<{ status: "ok"; event: EventItem & { id: string } } | { status: "not_found" } | { status: "error"; message: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/events/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (res.status === 404) return { status: "not_found" };
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = Array.isArray(data?.message) ? data.message[0] : data?.message;
+      return { status: "error", message: msg ?? "Could not load event from the booking server." };
+    }
+    return { status: "ok", event: mapApiEvent(data as ApiEvent) };
+  } catch {
+    return { status: "error", message: "Booking server is currently unavailable. Please try again shortly." };
+  }
+}
+
 export function createTicketHolds(items: Array<{ tierId: string; quantity: number }>) {
-  return request<{ expiresAt: string; holds: Array<{ id: string }> }>("/ticketing/holds", {
-    method: "POST",
-    body: JSON.stringify({ items }),
-  });
+  return request<{ expiresAt: string; holds: Array<{ id: string; tierId: string; quantity: number }> }>(
+    "/ticketing/holds",
+    {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    },
+  );
 }
 
 export function checkoutTickets(
@@ -166,6 +194,7 @@ export function checkoutTickets(
     buyerEmail: string;
     buyerWhatsapp: string;
     paymentMethod: "CARD_GATEWAY" | "BANK_TRANSFER";
+    receiptUrl?: string;
   },
   idempotencyKey: string,
 ) {
@@ -174,6 +203,8 @@ export function checkoutTickets(
     reference: string;
     status: string;
     totalMinor: number;
+    deduplicated?: boolean;
+    receiptUrl?: string | null;
     tickets: Array<{ code: string; qrToken: string; tierName: string }>;
   }>("/ticketing/checkout", {
     method: "POST",

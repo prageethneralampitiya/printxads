@@ -1,29 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { EventItem } from "@/data/events";
-import type { EventBooking } from "@/lib/events-r2";
+import {
+  checkInAttendee,
+  checkInByQrToken,
+  fetchAdminAttendees,
+  fetchAdminEvents,
+  type AdminAttendee,
+  type AdminEvent,
+} from "@/lib/admin-api";
 import { formatDate } from "@/lib/format";
 import { ToastBanner } from "../AdminUi";
 
-interface AttendeeRow {
-  ticketId: string;
-  bookingId: string;
-  eventSlug: string;
-  eventTitle: string;
-  buyerName: string;
-  buyerEmail: string;
-  buyerPhone: string;
-  checkedInAt?: string;
-}
-
 export default function AdminAttendeesPage() {
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [bookings, setBookings] = useState<EventBooking[]>([]);
+  const [events, setEvents] = useState<AdminEvent[]>([]);
+  const [attendees, setAttendees] = useState<AdminAttendee[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [eventFilter, setEventFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [qrInput, setQrInput] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [busyTicket, setBusyTicket] = useState("");
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
     msg: "",
@@ -33,14 +30,15 @@ export default function AdminAttendeesPage() {
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load attendees.");
-      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
-      setEvents(data.events ?? []);
-      setBookings(data.bookings ?? []);
+      const [evList, attList] = await Promise.all([
+        fetchAdminEvents(),
+        fetchAdminAttendees(),
+      ]);
+      setEvents(evList);
+      setAttendees(attList);
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : "Failed to load attendees.",
+        msg: err instanceof Error ? err.message : "Failed to load attendees from backend.",
         type: "error",
       });
     } finally {
@@ -52,23 +50,11 @@ export default function AdminAttendeesPage() {
     void load();
   }, []);
 
-  async function handleCheckIn(row: AttendeeRow) {
-    setBusyTicket(row.ticketId);
+  async function handleCheckIn(row: AdminAttendee) {
+    setBusyTicket(row.id);
     try {
-      const res = await fetch("/api/events/store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "check_in_ticket",
-          bookingId: row.bookingId,
-          ticketId: row.ticketId,
-        }),
-      });
-      const payload = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || "Check-in failed");
-      }
-      setToast({ msg: `Ticket ${row.ticketId} checked in!`, type: "success" });
+      const res = await checkInAttendee(row.id);
+      setToast({ msg: `Ticket ${res.code} (${res.buyerName}) checked in!`, type: "success" });
       await load();
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : "Check-in failed", type: "error" });
@@ -77,35 +63,37 @@ export default function AdminAttendeesPage() {
     }
   }
 
-  const rows: AttendeeRow[] = [];
-  for (const b of bookings) {
-    if (b.status !== "CONFIRMED") continue;
-    for (const ticketId of b.ticketIds) {
-      rows.push({
-        ticketId,
-        bookingId: b.id,
-        eventSlug: b.eventSlug,
-        eventTitle: b.eventTitle,
-        buyerName: b.buyerName,
-        buyerEmail: b.buyerEmail,
-        buyerPhone: b.buyerPhone,
-        checkedInAt: b.checkedInTickets?.[ticketId],
+  async function handleQrCheckIn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!qrInput.trim()) return;
+    setScanning(true);
+    try {
+      const res = await checkInByQrToken(qrInput.trim());
+      setToast({
+        msg: `Admitted: ${res.buyerName} (${res.tierName}) — ${res.code}`,
+        type: "success",
       });
+      setQrInput("");
+      await load();
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : "QR check-in failed", type: "error" });
+    } finally {
+      setScanning(false);
     }
   }
 
-  const filtered = rows.filter((r) => {
-    if (eventFilter && r.eventSlug !== eventFilter) return false;
-    if (statusFilter === "CHECKED_IN" && !r.checkedInAt) return false;
-    if (statusFilter === "NOT_CHECKED_IN" && r.checkedInAt) return false;
+  const filtered = attendees.filter((r) => {
+    if (eventFilter && r.booking.event.id !== eventFilter) return false;
+    if (statusFilter === "CHECKED_IN" && r.status !== "CHECKED_IN") return false;
+    if (statusFilter === "NOT_CHECKED_IN" && r.status !== "VALID") return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       return (
-        r.ticketId.toLowerCase().includes(q) ||
-        r.buyerName.toLowerCase().includes(q) ||
-        r.buyerPhone.toLowerCase().includes(q) ||
-        r.buyerEmail.toLowerCase().includes(q) ||
-        r.bookingId.toLowerCase().includes(q)
+        r.code.toLowerCase().includes(q) ||
+        r.booking.buyerName.toLowerCase().includes(q) ||
+        r.booking.buyerWhatsapp.toLowerCase().includes(q) ||
+        r.booking.buyerEmail.toLowerCase().includes(q) ||
+        r.booking.reference.toLowerCase().includes(q)
       );
     }
     return true;
@@ -116,10 +104,10 @@ export default function AdminAttendeesPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900">
-            Confirmed Attendees &amp; Gate Check-In
+            Attendees &amp; Gate Check-In
           </h1>
           <p className="text-sm text-slate-500">
-            Verify unique Ticket IDs issued to confirmed buyers and mark gate check-in.
+            Verify unique Ticket IDs &amp; signed QR tokens from PostgreSQL and mark gate check-in.
           </p>
         </div>
         <button
@@ -137,12 +125,32 @@ export default function AdminAttendeesPage() {
         onDismiss={() => setToast({ msg: "", type: "success" })}
       />
 
+      <form
+        onSubmit={(e) => void handleQrCheckIn(e)}
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3"
+      >
+        <input
+          type="text"
+          value={qrInput}
+          onChange={(e) => setQrInput(e.target.value)}
+          placeholder="Scan or paste signed QR token or Ticket Code (e.g. QR-...)"
+          className="min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs"
+        />
+        <button
+          type="submit"
+          disabled={scanning || !qrInput.trim()}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          {scanning ? "Verifying..." : "Scan / Check In"}
+        </button>
+      </form>
+
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search Unique Ticket ID, name, phone..."
+          placeholder="Search Ticket Code, name, phone, booking ref..."
           className="min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
         />
         <select
@@ -152,7 +160,7 @@ export default function AdminAttendeesPage() {
         >
           <option value="">All Events</option>
           {events.map((ev) => (
-            <option key={ev.slug} value={ev.slug}>
+            <option key={ev.id} value={ev.id}>
               {ev.title}
             </option>
           ))}
@@ -174,56 +182,70 @@ export default function AdminAttendeesPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          No confirmed tickets found. Confirm a pending payment first to generate Unique Ticket IDs.
+          No attendee tickets found.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-4 py-3">Unique Ticket ID</th>
+                <th className="px-4 py-3">Ticket Code</th>
                 <th className="px-4 py-3">Attendee</th>
-                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Event &amp; Tier</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Gate Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((r) => (
-                <tr key={r.ticketId} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-mono font-bold text-emerald-700">{r.ticketId}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-800">{r.buyerName}</p>
-                    <p className="text-slate-500">
-                      {r.buyerPhone} · Ref {r.bookingId}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 text-slate-700">{r.eventTitle}</td>
-                  <td className="px-4 py-3">
-                    {r.checkedInAt ? (
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        Checked in · {formatDate(r.checkedInAt)}
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                        Valid · Ready for entry
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {!r.checkedInAt && (
-                      <button
-                        type="button"
-                        disabled={busyTicket === r.ticketId}
-                        onClick={() => void handleCheckIn(r)}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-                      >
-                        {busyTicket === r.ticketId ? "Checking..." : "Check In"}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((r) => {
+                const canCheckIn = r.status === "VALID" && r.booking.status === "CONFIRMED";
+                return (
+                  <tr key={r.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-mono font-bold text-emerald-700">{r.code}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-800">{r.booking.buyerName}</p>
+                      <p className="text-slate-500">
+                        {r.booking.buyerWhatsapp} · Ref {r.booking.reference}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      <p className="font-medium">{r.booking.event.title}</p>
+                      <p className="text-slate-400">{r.tier.name}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      {r.status === "CHECKED_IN" ? (
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          Checked in{r.checkedInAt ? ` · ${formatDate(r.checkedInAt)}` : ""}
+                        </span>
+                      ) : r.status === "CANCELLED" ? (
+                        <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                          Cancelled
+                        </span>
+                      ) : r.booking.status !== "CONFIRMED" ? (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Booking {r.booking.status}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                          Valid · Ready for entry
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {canCheckIn && (
+                        <button
+                          type="button"
+                          disabled={busyTicket === r.id}
+                          onClick={() => void handleCheckIn(r)}
+                          className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {busyTicket === r.id ? "Checking..." : "Check In"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

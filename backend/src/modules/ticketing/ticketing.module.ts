@@ -34,6 +34,7 @@ import {
   MinLength,
   ValidateNested,
 } from "class-validator";
+import { Cron, CronExpression } from "@nestjs/schedule";
 import { Throttle } from "@nestjs/throttler";
 import { AuthenticatedRequest, Roles, RolesGuard, StaffAuthGuard } from "@/common/auth.guard";
 import { generateNumericOtp, generateReference, generateToken, hashToken, signHmac } from "@/common/crypto.util";
@@ -61,6 +62,7 @@ class CheckoutDto {
   @IsEmail() @MaxLength(254) buyerEmail!: string;
   @IsString() @Matches(/^\+?\d[\d\s-]{8,14}$/) buyerWhatsapp!: string;
   @IsEnum(["CARD_GATEWAY", "BANK_TRANSFER"]) paymentMethod!: "CARD_GATEWAY" | "BANK_TRANSFER";
+  @IsOptional() @IsString() @MaxLength(1000) receiptUrl?: string;
 }
 
 class CheckinDto {
@@ -127,9 +129,28 @@ export class TicketingService {
     if (idempotencyKey) {
       const existing = await this.prisma.ticketBooking.findUnique({
         where: { idempotencyKey },
-        include: { tickets: { select: { code: true, status: true, tierId: true } } },
+        include: {
+          tickets: {
+            select: { code: true, status: true, tierId: true, tier: { select: { name: true } } },
+          },
+          payments: { select: { id: true, method: true, status: true, receiptUrl: true } },
+        },
       });
-      if (existing) return existing;
+      if (existing) {
+        return {
+          bookingId: existing.id,
+          reference: existing.reference,
+          status: existing.status,
+          totalMinor: existing.totalMinor,
+          deduplicated: true,
+          receiptUrl: existing.payments[0]?.receiptUrl ?? null,
+          tickets: existing.tickets.map((t) => ({
+            code: t.code,
+            qrToken: "",
+            tierName: t.tier.name,
+          })),
+        };
+      }
     }
 
     const event = await this.prisma.event.findUnique({
@@ -164,10 +185,41 @@ export class TicketingService {
       }
 
       if (dto.holdIds && dto.holdIds.length > 0) {
-        await tx.inventoryHold.updateMany({
-          where: { id: { in: dto.holdIds }, consumedAt: null, releasedAt: null },
-          data: { consumedAt: new Date() },
+        const now = new Date();
+        const activeHolds = await tx.inventoryHold.findMany({
+          where: {
+            id: { in: dto.holdIds },
+            consumedAt: null,
+            releasedAt: null,
+            expiresAt: { gt: now },
+          },
         });
+        if (activeHolds.length !== dto.holdIds.length) {
+          throw new ConflictException("Your ticket reservation has expired or is invalid. Please reserve tickets again.");
+        }
+        const heldByTier = new Map<string, number>();
+        for (const h of activeHolds) {
+          heldByTier.set(h.tierId, (heldByTier.get(h.tierId) ?? 0) + h.quantity);
+        }
+        const requestedByTier = new Map<string, number>();
+        for (const item of dto.items) {
+          requestedByTier.set(item.tierId, (requestedByTier.get(item.tierId) ?? 0) + item.quantity);
+        }
+        if (heldByTier.size !== requestedByTier.size) {
+          throw new BadRequestException("Hold items do not match checkout items.");
+        }
+        for (const [tierId, qty] of requestedByTier.entries()) {
+          if (heldByTier.get(tierId) !== qty) {
+            throw new BadRequestException("Hold quantities do not match checkout quantities.");
+          }
+        }
+        const consumed = await tx.inventoryHold.updateMany({
+          where: { id: { in: dto.holdIds }, consumedAt: null, releasedAt: null, expiresAt: { gt: now } },
+          data: { consumedAt: now },
+        });
+        if (consumed.count !== dto.holdIds.length) {
+          throw new ConflictException("Your ticket reservation has already been consumed or expired.");
+        }
       }
 
       const isCard = dto.paymentMethod === "CARD_GATEWAY";
@@ -191,6 +243,7 @@ export class TicketingService {
           method: dto.paymentMethod,
           status: isCard ? "PENDING" : "MANUAL_REVIEW",
           amountMinor: totalMinor,
+          receiptUrl: !isCard ? (dto.receiptUrl?.trim() || null) : null,
           verifiedAt: null,
         },
       });
@@ -214,6 +267,8 @@ export class TicketingService {
               qrTokenHash: hashToken(qrToken),
             },
           });
+          // Do not expose active QR token prior to payment confirmation
+          issuedTickets.push({ code, qrToken: "", tierName: tier.name });
         }
       }
 
@@ -232,6 +287,8 @@ export class TicketingService {
         reference: booking.reference,
         status: booking.status,
         totalMinor: booking.totalMinor,
+        deduplicated: false,
+        receiptUrl: payment.receiptUrl,
         tickets: issuedTickets,
       };
     });
@@ -381,7 +438,16 @@ export class TicketingService {
           },
         },
         payments: {
-          select: { id: true, method: true, status: true, amountMinor: true, providerRef: true, verifiedAt: true, createdAt: true },
+          select: {
+            id: true,
+            method: true,
+            status: true,
+            amountMinor: true,
+            providerRef: true,
+            receiptUrl: true,
+            verifiedAt: true,
+            createdAt: true,
+          },
         },
       },
       orderBy: { createdAt: "desc" },
@@ -534,6 +600,7 @@ export class HoldReleaseService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  @Cron(CronExpression.EVERY_MINUTE)
   async releaseExpired(): Promise<{ released: number }> {
     const now = new Date();
     // Find expired holds that were never consumed or manually released

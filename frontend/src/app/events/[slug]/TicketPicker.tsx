@@ -1,31 +1,80 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { EventItem } from "@/data/events";
-import type { EventBooking } from "@/lib/events-r2";
+import { createTicketHolds, fetchEvent } from "@/lib/api";
 import { formatLkr } from "@/lib/format";
 import { uploadMediaFile } from "@/lib/storage-client";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 
-type CartInterestMap = Record<string, { customers: number; tickets: number }>;
+interface CheckoutBookingSummary {
+  id: string;
+  reference: string;
+  status: string;
+  eventSlug: string;
+  eventTitle: string;
+  eventDate: string;
+  eventVenue: string;
+  eventCity: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  paymentMethod: "CARD_SANDBOX" | "BANK_TRANSFER";
+  lines: Array<{
+    tierId: string;
+    tierName: string;
+    qty: number;
+    unitPriceMinor: number;
+    lineTotalMinor: number;
+  }>;
+  totalMinor: number;
+  receiptUrl?: string;
+  tickets?: Array<{ code: string; qrToken: string; tierName: string }>;
+}
 
-function getOrCreateSessionId(): string {
-  if (typeof window === "undefined") return "ssr";
-  const key = "px_ticket_cart_session";
-  let sid = window.sessionStorage.getItem(key);
-  if (!sid) {
-    sid = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    window.sessionStorage.setItem(key, sid);
+interface ActiveHold {
+  ids: string[];
+  expiresAt: string;
+  items: Array<{ tierId: string; quantity: number }>;
+}
+
+function formatCountdown(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function submitGatewayForm(gateway: {
+  actionUrl: string;
+  method: "POST" | "GET";
+  fields: Record<string, string>;
+}) {
+  const form = document.createElement("form");
+  form.method = gateway.method;
+  form.action = gateway.actionUrl;
+  form.style.display = "none";
+
+  for (const [key, value] of Object.entries(gateway.fields)) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = key;
+    input.value = value;
+    form.appendChild(input);
   }
-  return sid;
+
+  document.body.appendChild(form);
+  form.submit();
 }
 
 export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?: string } }) {
-  const [liveEvent, setLiveEvent] = useState<EventItem>(initialEvent);
+  const [liveEvent, setLiveEvent] = useState<EventItem & { id?: string }>(initialEvent);
   const [qty, setQty] = useState<Record<string, number>>({});
-  const [cartInterest, setCartInterest] = useState<CartInterestMap>({});
-  const [addedToCart, setAddedToCart] = useState(false);
+  const [activeHold, setActiveHold] = useState<ActiveHold | null>(null);
+  const [holdRemainingMs, setHoldRemainingMs] = useState<number>(0);
+  const [reserving, setReserving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [method, setMethod] = useState<"CARD_SANDBOX" | "BANK_TRANSFER">("CARD_SANDBOX");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -33,7 +82,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
-  const [bookingResult, setBookingResult] = useState<EventBooking | null>(null);
+  const [bookingResult, setBookingResult] = useState<CheckoutBookingSummary | null>(null);
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const idempotencyRef = useRef<string>("");
@@ -43,24 +92,9 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
   const total = lines.reduce((n, l) => n + l.q * l.t.priceMinor, 0);
 
   async function refreshLiveState() {
-    const sessionId = getOrCreateSessionId();
     try {
-      const [evRes, intRes] = await Promise.all([
-        fetch("/api/events/store", { cache: "no-store" }),
-        fetch(
-          `/api/events/cart-interest?slug=${encodeURIComponent(liveEvent.slug)}&sessionId=${encodeURIComponent(sessionId)}`,
-          { cache: "no-store" },
-        ),
-      ]);
-      if (evRes.ok) {
-        const data = (await evRes.json()) as { events?: EventItem[] };
-        const found = data.events?.find((e) => e.slug === liveEvent.slug);
-        if (found) setLiveEvent(found);
-      }
-      if (intRes.ok) {
-        const data = (await intRes.json()) as { interest?: CartInterestMap };
-        if (data.interest) setCartInterest(data.interest);
-      }
+      const fresh = await fetchEvent(liveEvent.slug);
+      if (fresh) setLiveEvent(fresh);
     } catch {
       // ignore transient poll errors
     }
@@ -70,33 +104,36 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
     void refreshLiveState();
     const timer = setInterval(() => {
       void refreshLiveState();
-    }, 12000);
+    }, 15000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveEvent.slug]);
 
-  async function syncCartInterest(nextQty: Record<string, number>) {
-    const sessionId = getOrCreateSessionId();
-    try {
-      const res = await fetch("/api/events/cart-interest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          slug: liveEvent.slug,
-          sessionId,
-          tiers: nextQty,
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { interest?: CartInterestMap };
-        if (data.interest) setCartInterest(data.interest);
-      }
-    } catch {
-      // non-blocking
+  // Countdown timer for active 10-minute atomic backend hold
+  useEffect(() => {
+    if (!activeHold) {
+      setHoldRemainingMs(0);
+      return;
     }
-  }
+    const update = () => {
+      const remaining = new Date(activeHold.expiresAt).getTime() - Date.now();
+      if (remaining <= 0) {
+        setActiveHold(null);
+        setHoldRemainingMs(0);
+        setServerError("Your 10-minute ticket reservation expired. Please reserve tickets again.");
+        void refreshLiveState();
+      } else {
+        setHoldRemainingMs(remaining);
+      }
+    };
+    update();
+    const interval = setInterval(update, 1000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHold]);
 
   function change(id: string, delta: number, max: number) {
+    if (activeHold) return; // Lock quantities while an active hold is in place
     setBookingResult(null);
     setServerError("");
     idempotencyRef.current = "";
@@ -105,12 +142,12 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
       [id]: Math.min(max, Math.max(0, (qty[id] ?? 0) + delta)),
     };
     setQty(nextQty);
-    void syncCartInterest(nextQty);
   }
 
-  function handleAddToCart() {
+  async function handleReserveTickets() {
     setServerError("");
-    if (count === 0) {
+    const items = lines.filter((l) => l.q > 0).map((l) => ({ tierId: l.t.id, quantity: l.q }));
+    if (items.length === 0) {
       setErrors({ tickets: "Select at least one ticket first." });
       return;
     }
@@ -119,8 +156,22 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
       delete copy.tickets;
       return copy;
     });
-    setAddedToCart(true);
-    void syncCartInterest(qty);
+
+    setReserving(true);
+    try {
+      const res = await createTicketHolds(items);
+      setActiveHold({
+        ids: res.holds.map((h) => h.id),
+        expiresAt: res.expiresAt,
+        items,
+      });
+      await refreshLiveState();
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : "Could not reserve tickets.");
+      await refreshLiveState();
+    } finally {
+      setReserving(false);
+    }
   }
 
   async function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -140,7 +191,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
     }
   }
 
-  async function runCheckout(cardSandboxOutcome?: "SUCCESS" | "FAILED") {
+  async function runCheckout(cardSandboxOutcome?: "SUCCESS" | "FAILED" | "GATEWAY") {
     if (!formRef.current) return;
     setServerError("");
 
@@ -154,6 +205,10 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
     setErrors(next);
     if (Object.keys(next).length > 0 || !parsed.success) return;
 
+    const items = activeHold
+      ? activeHold.items
+      : lines.filter((l) => l.q > 0).map((l) => ({ tierId: l.t.id, quantity: l.q }));
+
     if (!idempotencyRef.current) {
       idempotencyRef.current = `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     }
@@ -165,13 +220,16 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           idempotencyKey: idempotencyRef.current,
+          eventId: liveEvent.id,
           eventSlug: liveEvent.slug,
           buyerName: parsed.data.name,
           buyerEmail: parsed.data.email,
           buyerPhone: parsed.data.whatsapp,
           paymentMethod: method,
           cardSandboxOutcome,
-          quantities: qty,
+          clientOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+          items,
+          holdIds: activeHold?.ids,
           receiptUrl: method === "BANK_TRANSFER" ? receiptUrl : undefined,
         }),
       });
@@ -181,13 +239,21 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         code?: string;
         error?: string;
         message?: string;
-        booking?: EventBooking;
-        event?: EventItem;
+        booking?: CheckoutBookingSummary;
+        paymentSession?: {
+          gateway: {
+            provider: "PAYHERE" | "WEBXPAY" | "GENERIC";
+            actionUrl: string;
+            method: "POST" | "GET";
+            fields: Record<string, string>;
+          };
+        } | null;
+        event?: EventItem & { id?: string };
       };
 
       if (!res.ok || !payload.ok) {
         if (res.status === 409) {
-          // Last-ticket race conflict: refresh live inventory immediately
+          setActiveHold(null);
           await refreshLiveState();
         }
         if (payload.code === "PAYMENT_FAILED") {
@@ -197,11 +263,16 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         return;
       }
 
+      if (cardSandboxOutcome === "GATEWAY" && payload.paymentSession?.gateway) {
+        // Redirect browser directly to the PayHere Sandbox Payment Portal
+        submitGatewayForm(payload.paymentSession.gateway);
+        return;
+      }
+
       if (payload.event) setLiveEvent(payload.event);
       if (payload.booking) setBookingResult(payload.booking);
+      setActiveHold(null);
       setQty({});
-      setAddedToCart(false);
-      void syncCartInterest({});
     } catch (err) {
       setServerError(err instanceof Error ? err.message : "Network error during checkout.");
     } finally {
@@ -211,30 +282,34 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
 
   if (bookingResult) {
     const isCard = bookingResult.paymentMethod === "CARD_SANDBOX";
+    const viewerHref = `/tickets/${encodeURIComponent(bookingResult.reference)}?email=${encodeURIComponent(bookingResult.buyerEmail)}`;
     return (
       <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6">
         <div className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-800">
-          {isCard ? "Money Received · Under Verification" : "Booking Received · Not Yet Confirmed"}
+          {bookingResult.status === "CONFIRMED"
+            ? "Booking Confirmed"
+            : isCard
+              ? "Payment Received · Pending Verification"
+              : "Booking Received · Pending Bank Verification"}
         </div>
         <h2 className="font-display text-2xl text-forest">
           {isCard ? "Card payment received!" : "Bank transfer booking received!"}
         </h2>
         <p className="text-sm text-forest/80">
-          Booking Reference: <span className="font-mono font-semibold">{bookingResult.id}</span>
+          Booking Reference: <span className="font-mono font-semibold">{bookingResult.reference}</span>
         </p>
         <p className="text-sm text-muted">
           {isCard ? (
             <>
-              We have received your payment of <strong>{formatLkr(bookingResult.totalMinor)}</strong>. After our
-              checking process, we will inform you at <strong>{bookingResult.buyerEmail}</strong> and send your
-              confirmed Unique Ticket ID(s) via email &amp; WhatsApp.
+              We have received your payment of <strong>{formatLkr(bookingResult.totalMinor)}</strong>. Your booking is
+              recorded in our system and you can track its confirmation and QR tickets at any time using your booking
+              reference and email (<strong>{bookingResult.buyerEmail}</strong>).
             </>
           ) : (
             <>
-              Your booking and uploaded bank receipt have been received (confirmation email sent to{" "}
-              <strong>{bookingResult.buyerEmail}</strong> with your receipt URL). Please note this is{" "}
-              <strong>only a receipt of your booking request and is NOT YET CONFIRMED</strong> until our admin
-              verifies your bank transfer.
+              Your booking and uploaded bank receipt have been recorded (confirmation email sent to{" "}
+              <strong>{bookingResult.buyerEmail}</strong>). Please note this booking is{" "}
+              <strong>NOT YET CONFIRMED</strong> until our team verifies your bank transfer.
             </>
           )}
         </p>
@@ -264,18 +339,26 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           ))}
         </ul>
 
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            setBookingResult(null);
-            setReceiptFile(null);
-            setReceiptUrl("");
-            idempotencyRef.current = "";
-          }}
-        >
-          Book another ticket
-        </Button>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <Link
+            href={viewerHref}
+            className="inline-flex items-center justify-center rounded-lg bg-forest px-4 py-2.5 text-sm font-medium text-white hover:bg-forest/90"
+          >
+            View My Booking &amp; QR Tickets
+          </Link>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setBookingResult(null);
+              setReceiptFile(null);
+              setReceiptUrl("");
+              idempotencyRef.current = "";
+            }}
+          >
+            Book another ticket
+          </Button>
+        </div>
       </div>
     );
   }
@@ -288,7 +371,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         if (method === "BANK_TRANSFER") {
           void runCheckout();
         } else {
-          void runCheckout("SUCCESS");
+          void runCheckout("GATEWAY");
         }
       }}
       noValidate
@@ -298,7 +381,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-2xl text-forest">Select tickets</h2>
           <span className="rounded-full bg-paper px-2.5 py-1 text-[11px] font-medium text-muted">
-            Live remaining · reduced only after payment
+            Live availability · 10-min atomic hold
           </span>
         </div>
 
@@ -306,7 +389,6 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           {liveEvent.tiers.map((t) => {
             const max = Math.min(t.available, t.perOrderMax);
             const val = qty[t.id] ?? 0;
-            const interest = cartInterest[t.id];
             return (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div>
@@ -325,19 +407,14 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
                     >
                       {t.available === 0 ? "Sold out" : `${t.available} remaining`}
                     </span>
-                    {interest && interest.customers > 0 && (
-                      <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
-                        {interest.customers} other {interest.customers === 1 ? "customer has" : "customers have"}{" "}
-                        {interest.tickets} in cart
-                      </span>
-                    )}
+                    <span>· Max {t.perOrderMax}/order</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-label={`Decrease ${t.name}`}
-                    disabled={val <= 0}
+                    disabled={val <= 0 || Boolean(activeHold)}
                     onClick={() => change(t.id, -1, max)}
                     className="h-9 w-9 rounded border border-line text-lg disabled:opacity-30"
                   >
@@ -347,7 +424,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
                   <button
                     type="button"
                     aria-label={`Increase ${t.name}`}
-                    disabled={val >= max}
+                    disabled={val >= max || Boolean(activeHold)}
                     onClick={() => change(t.id, 1, max)}
                     className="h-9 w-9 rounded border border-line text-lg disabled:opacity-30"
                   >
@@ -361,16 +438,30 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
         {errors.tickets && <p className="mt-2 text-xs text-red-600">{errors.tickets}</p>}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            className="rounded-lg border border-forest/30 bg-paper px-3 py-1.5 font-medium text-forest hover:bg-forest hover:text-white transition-colors"
-          >
-            {addedToCart ? `In your cart (${count} selected)` : `Add to cart (${count})`}
-          </button>
-          <span className="text-muted">
-            Adding to cart notifies other buyers without locking remaining tickets.
-          </span>
+          {activeHold ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
+              <span className="font-medium">
+                Tickets reserved for {formatCountdown(holdRemainingMs)} ({count} selected)
+              </span>
+              <span className="text-[11px] text-emerald-700">
+                Complete checkout before the timer expires.
+              </span>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={reserving || count === 0}
+                onClick={() => void handleReserveTickets()}
+                className="rounded-lg border border-forest/30 bg-paper px-3 py-1.5 font-medium text-forest transition-colors hover:bg-forest hover:text-white disabled:opacity-40"
+              >
+                {reserving ? "Reserving..." : `Reserve tickets (${count}) for 10 min`}
+              </button>
+              <span className="text-muted">
+                Reserving locks your selected tickets atomically for 10 minutes.
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -414,10 +505,10 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           />
           <div>
             <span className="text-sm font-medium text-forest">
-              Card Payment (Visa / Mastercard — Sandbox Test Mode)
+              Card Payment (Visa / Mastercard — PayHere Sandbox)
             </span>
             <p className="text-xs text-muted">
-              Test completed vs failed card payment using the two sandbox buttons below.
+              Redirects to the PayHere Sandbox Payment Portal to complete your test card payment.
             </p>
           </div>
         </label>
@@ -438,8 +529,8 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
               Bank Transfer (Upload Bank Receipt)
             </span>
             <p className="text-xs text-muted">
-              Upload your bank slip/receipt. You will receive an email with your receipt URL confirming
-              your booking is received (pending admin confirmation).
+              Upload your bank slip/receipt. You will receive an email with your booking reference confirming
+              your booking is received (pending admin verification).
             </p>
           </div>
         </label>
@@ -451,7 +542,7 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
               Transfer the exact total <strong>{formatLkr(total)}</strong> and upload your bank receipt image or PDF below:
             </p>
             <div>
-              <label className="block font-medium text-forest mb-1">Upload Bank Receipt *</label>
+              <label className="mb-1 block font-medium text-forest">Upload Bank Receipt *</label>
               <input
                 type="file"
                 accept="image/*,.pdf"
@@ -460,9 +551,9 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
               />
               {uploadingReceipt && <p className="mt-1 text-sky-700">Uploading receipt to secure storage...</p>}
               {receiptUrl && (
-                <p className="mt-1 text-emerald-700 font-medium">
+                <p className="mt-1 font-medium text-emerald-700">
                   Receipt uploaded{receiptFile ? ` (${receiptFile.name})` : ""}:{" "}
-                  <a href={receiptUrl} target="_blank" rel="noreferrer" className="underline break-all">
+                  <a href={receiptUrl} target="_blank" rel="noreferrer" className="break-all underline">
                     View receipt
                   </a>
                 </p>
@@ -480,31 +571,37 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
       )}
 
       {method === "CARD_SANDBOX" ? (
-        <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/70 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-sky-900">
-            Card Payment Sandbox (Test Website Flow)
-          </p>
-          <p className="text-xs text-sky-800">
-            Choose an outcome to test: <strong>Payment Complete</strong> deducts remaining tickets atomically and
-            sends a confirmation email; <strong>Payment Not Complete</strong> aborts without deducting tickets.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2 pt-1">
-            <Button
-              type="button"
-              disabled={submitting || count === 0}
-              onClick={() => void runCheckout("SUCCESS")}
-              className="w-full justify-center"
-            >
-              {submitting ? "Processing..." : "Payment Complete"}
-            </Button>
-            <button
-              type="button"
-              disabled={submitting || count === 0}
-              onClick={() => void runCheckout("FAILED")}
-              className="w-full rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-            >
-              Payment Not Complete
-            </button>
+        <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/70 p-4">
+          <Button
+            type="button"
+            disabled={submitting || count === 0}
+            onClick={() => void runCheckout("GATEWAY")}
+            className="w-full justify-center"
+          >
+            {submitting
+              ? "Opening PayHere Sandbox..."
+              : `Pay with Card (PayHere Sandbox) · ${formatLkr(total)}`}
+          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
+            <span className="text-[11px] text-sky-800">Or simulate locally without leaving site:</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={submitting || count === 0}
+                onClick={() => void runCheckout("SUCCESS")}
+                className="rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-40"
+              >
+                Simulate Success
+              </button>
+              <button
+                type="button"
+                disabled={submitting || count === 0}
+                onClick={() => void runCheckout("FAILED")}
+                className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+              >
+                Simulate Failure
+              </button>
+            </div>
           </div>
         </div>
       ) : (

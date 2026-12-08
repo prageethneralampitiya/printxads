@@ -51,6 +51,7 @@ class CreateEventDto {
   @IsString() @MinLength(2) @MaxLength(200) venue!: string;
   @IsString() @MinLength(2) @MaxLength(100) city!: string;
   @IsString() @MinLength(2) @MaxLength(1000) summary!: string;
+  @IsOptional() @IsString() @MaxLength(1000) imageUrl?: string;
   @IsOptional() @IsEnum(["AUTOMATIC", "MANUAL", "HYBRID"]) approvalMode?: "AUTOMATIC" | "MANUAL" | "HYBRID";
   @IsOptional() @IsBoolean() isPublished?: boolean;
   @IsArray() @ValidateNested({ each: true }) @Type(() => CreateTierDto) tiers!: CreateTierDto[];
@@ -62,6 +63,7 @@ class PatchEventDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(200) venue?: string;
   @IsOptional() @IsString() @MinLength(2) @MaxLength(100) city?: string;
   @IsOptional() @IsString() @MinLength(2) @MaxLength(1000) summary?: string;
+  @IsOptional() @IsString() @MaxLength(1000) imageUrl?: string;
   @IsOptional() @IsEnum(["AUTOMATIC", "MANUAL", "HYBRID"]) approvalMode?: "AUTOMATIC" | "MANUAL" | "HYBRID";
   @IsOptional() @IsBoolean() isPublished?: boolean;
 }
@@ -110,7 +112,10 @@ export class EventsService {
   listAll() {
     return this.prisma.event.findMany({
       orderBy: { startsAt: "asc" },
-      include: { organizer: { select: { name: true } }, tiers: true },
+      include: {
+        organizer: { select: { name: true } },
+        tiers: { orderBy: { priceMinor: "asc" } },
+      },
     });
   }
 
@@ -139,6 +144,7 @@ export class EventsService {
         venue: dto.venue,
         city: dto.city,
         summary: dto.summary,
+        imageUrl: dto.imageUrl?.trim() || null,
         approvalMode: dto.approvalMode ?? "AUTOMATIC",
         isPublished: dto.isPublished ?? false,
         tiers: {
@@ -179,6 +185,7 @@ export class EventsService {
         ...(dto.venue !== undefined && { venue: dto.venue }),
         ...(dto.city !== undefined && { city: dto.city }),
         ...(dto.summary !== undefined && { summary: dto.summary }),
+        ...(dto.imageUrl !== undefined && { imageUrl: dto.imageUrl.trim() || null }),
         ...(dto.approvalMode !== undefined && { approvalMode: dto.approvalMode }),
         ...(dto.isPublished !== undefined && { isPublished: dto.isPublished }),
       },

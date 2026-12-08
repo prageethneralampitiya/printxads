@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { Placeholder } from "@/components/Placeholder";
-import { loadEventsWithETag } from "@/lib/events-r2";
+import { fetchEvents } from "@/lib/api";
 import { formatDate, formatLkr } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -20,15 +20,19 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function EventsPage() {
-  const { data: events } = await loadEventsWithETag();
+  const events = await fetchEvents();
   return (
     <>
       <PageHeader eyebrow="Event tickets" title="Upcoming events" i18nSection="events">
-        Buy tickets as a guest — no account required. Remaining tickets update only after payment is completed.
+        Buy tickets as a guest — no account required. Reservations hold tickets atomically for 10 minutes.
       </PageHeader>
 
       <div className="container-x py-12">
-        {events.length === 0 ? (
+        {events === null ? (
+          <div className="rounded-2xl border border-red-200 bg-red-50/70 p-8 text-center text-sm text-red-800">
+            Unable to load events from the booking server right now. Please try again in a moment.
+          </div>
+        ) : events.length === 0 ? (
           <div className="rounded-2xl border border-line bg-white p-12 text-center text-muted">
             No upcoming events right now. Check back soon!
           </div>

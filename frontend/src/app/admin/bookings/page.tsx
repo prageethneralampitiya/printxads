@@ -2,15 +2,47 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { EventItem } from "@/data/events";
-import { buildWhatsAppConfirmUrl, type EventBooking } from "@/lib/events-r2";
+import {
+  cancelAdminBooking,
+  fetchAdminBookings,
+  fetchAdminEvents,
+  reconcilePayment,
+  type AdminBooking,
+  type AdminEvent,
+} from "@/lib/admin-api";
+import { normalizeWhatsAppPhone } from "@/lib/events-r2";
 import { formatDate, formatLkr } from "@/lib/format";
 import { AdminModal, ToastBanner } from "../AdminUi";
 
+function buildBookingWhatsAppUrl(b: AdminBooking): string {
+  const phone = normalizeWhatsAppPhone(b.buyerWhatsapp);
+  const ticketCodes = b.tickets.map((t) => t.code).join(", ");
+  const msg = [
+    `*PRINT X ADS.LK — TICKET CONFIRMED*`,
+    ``,
+    `Hi ${b.buyerName}, your payment has been verified and your tickets are confirmed!`,
+    ``,
+    `Event: *${b.event.title}*`,
+    `Venue: ${b.event.venue}`,
+    `Booking Ref: ${b.reference}`,
+    `Total Paid: LKR ${(b.totalMinor / 100).toLocaleString("en-LK")}`,
+    ``,
+    `*Ticket Code(s):*`,
+    ticketCodes || b.reference,
+  ].join("\n");
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+}
+
+function statusBadgeClass(status: AdminBooking["status"]): string {
+  if (status === "CONFIRMED") return "bg-emerald-100 text-emerald-800";
+  if (status === "CANCELLED" || status === "REFUNDED") return "bg-red-100 text-red-700";
+  return "bg-amber-100 text-amber-800";
+}
+
 function BookingsContent() {
   const searchParams = useSearchParams();
-  const [bookings, setBookings] = useState<EventBooking[]>([]);
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [events, setEvents] = useState<AdminEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
     msg: "",
@@ -21,20 +53,21 @@ function BookingsContent() {
   const [eventFilter, setEventFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
-  const [selected, setSelected] = useState<EventBooking | null>(null);
+  const [selected, setSelected] = useState<AdminBooking | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load bookings.");
-      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
-      setEvents(data.events ?? []);
-      setBookings(data.bookings ?? []);
+      const [evList, bkList] = await Promise.all([
+        fetchAdminEvents(),
+        fetchAdminBookings(),
+      ]);
+      setEvents(evList);
+      setBookings(bkList);
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : "Failed to load bookings.",
+        msg: err instanceof Error ? err.message : "Failed to load bookings from backend.",
         type: "error",
       });
     } finally {
@@ -46,72 +79,59 @@ function BookingsContent() {
     void load();
   }, []);
 
-  async function handleConfirm(b: EventBooking) {
+  async function handleConfirm(b: AdminBooking) {
+    const pendingPayment = b.payments.find(
+      (p) => p.status === "MANUAL_REVIEW" || p.status === "PENDING",
+    );
+    if (!pendingPayment) {
+      setToast({ msg: "No pending payment found to verify for this booking.", type: "error" });
+      return;
+    }
     setBusy(true);
     try {
-      const res = await fetch("/api/events/store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm_booking", bookingId: b.id }),
-      });
-      const payload = (await res.json()) as {
-        ok?: boolean;
-        booking?: EventBooking;
-        whatsappUrl?: string;
-        error?: string;
-      };
-      if (!res.ok || !payload.ok || !payload.booking) {
-        throw new Error(payload.error || "Failed to confirm booking");
-      }
-      const waUrl = payload.whatsappUrl || buildWhatsAppConfirmUrl(payload.booking);
-      setSelected(payload.booking);
+      await reconcilePayment(pendingPayment.id);
+      const waUrl = buildBookingWhatsAppUrl(b);
       setToast({
-        msg: `Booking ${payload.booking.id} confirmed! Ticket IDs issued & WhatsApp opened.`,
+        msg: `Booking ${b.reference} confirmed in PostgreSQL!`,
         type: "success",
       });
       window.open(waUrl, "_blank", "noopener,noreferrer");
       await load();
+      setSelected(null);
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Action failed", type: "error" });
+      setToast({ msg: err instanceof Error ? err.message : "Confirmation failed", type: "error" });
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleReject(b: EventBooking) {
+  async function handleCancel(b: AdminBooking) {
     setBusy(true);
     try {
-      const res = await fetch("/api/events/store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reject_booking", bookingId: b.id }),
-      });
-      const payload = (await res.json()) as { ok?: boolean; booking?: EventBooking; error?: string };
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || "Failed to reject booking");
-      }
+      await cancelAdminBooking(b.id);
       setSelected(null);
-      setToast({ msg: `Booking ${b.id} rejected and tickets restored.`, type: "success" });
+      setToast({ msg: `Booking ${b.reference} cancelled and tickets restored.`, type: "success" });
       await load();
     } catch (err) {
-      setToast({ msg: err instanceof Error ? err.message : "Action failed", type: "error" });
+      setToast({ msg: err instanceof Error ? err.message : "Cancellation failed", type: "error" });
     } finally {
       setBusy(false);
     }
   }
 
   const filtered = bookings.filter((b) => {
-    if (eventFilter && b.eventSlug !== eventFilter) return false;
+    const primaryMethod = b.payments[0]?.method ?? "CARD_GATEWAY";
+    if (eventFilter && b.eventId !== eventFilter) return false;
     if (statusFilter && b.status !== statusFilter) return false;
-    if (paymentFilter && b.paymentMethod !== paymentFilter) return false;
+    if (paymentFilter && primaryMethod !== paymentFilter) return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       return (
-        b.id.toLowerCase().includes(q) ||
+        b.reference.toLowerCase().includes(q) ||
         b.buyerName.toLowerCase().includes(q) ||
         b.buyerEmail.toLowerCase().includes(q) ||
-        b.buyerPhone.toLowerCase().includes(q) ||
-        b.eventTitle.toLowerCase().includes(q)
+        b.buyerWhatsapp.toLowerCase().includes(q) ||
+        b.event.title.toLowerCase().includes(q)
       );
     }
     return true;
@@ -123,7 +143,7 @@ function BookingsContent() {
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900">Event Bookings</h1>
           <p className="text-sm text-slate-500">
-            View all guest ticket bookings across events, filter by Card vs Bank Transfer, and inspect receipts.
+            View all guest ticket bookings from PostgreSQL, filter by Card vs Bank Transfer, inspect receipts, and verify payments.
           </p>
         </div>
         <button
@@ -156,7 +176,7 @@ function BookingsContent() {
         >
           <option value="">All Events</option>
           {events.map((ev) => (
-            <option key={ev.slug} value={ev.slug}>
+            <option key={ev.id} value={ev.id}>
               {ev.title}
             </option>
           ))}
@@ -168,7 +188,7 @@ function BookingsContent() {
         >
           <option value="">All Payment Methods</option>
           <option value="BANK_TRANSFER">Bank Transfer</option>
-          <option value="CARD_SANDBOX">Card Payment</option>
+          <option value="CARD_GATEWAY">Card Payment</option>
         </select>
         <select
           value={statusFilter}
@@ -176,10 +196,11 @@ function BookingsContent() {
           className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
         >
           <option value="">All Statuses</option>
-          <option value="WAITING_CONFIRMATION">Waiting Transfer Check</option>
-          <option value="PAYMENT_RECEIVED_PENDING_CONFIRM">Card Received · Verify</option>
+          <option value="PENDING_MANUAL_REVIEW">Pending Bank Review</option>
+          <option value="PENDING_PAYMENT">Pending Payment</option>
           <option value="CONFIRMED">Confirmed</option>
-          <option value="REJECTED">Rejected</option>
+          <option value="CANCELLED">Cancelled</option>
+          <option value="REFUNDED">Refunded</option>
         </select>
       </div>
 
@@ -206,132 +227,132 @@ function BookingsContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((b) => (
-                <tr key={b.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-mono font-bold text-slate-900">{b.id}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-800">{b.buyerName}</p>
-                    <p className="text-slate-500">{b.buyerPhone}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-slate-800">{b.eventTitle}</p>
-                    <p className="text-slate-400">{formatDate(b.createdAt)}</p>
-                  </td>
-                  <td className="px-4 py-3">
-                    {b.paymentMethod === "CARD_SANDBOX" ? "Card Payment" : "Bank Transfer"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                        b.status === "CONFIRMED"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : b.status === "REJECTED"
-                            ? "bg-red-100 text-red-700"
-                            : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {b.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold text-slate-900">
-                    {formatLkr(b.totalMinor)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setSelected(b)}
-                      className="rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      Inspect
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((b) => {
+                const primaryPayment = b.payments[0];
+                return (
+                  <tr key={b.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-900">{b.reference}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-800">{b.buyerName}</p>
+                      <p className="text-slate-500">{b.buyerWhatsapp}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-800">{b.event.title}</p>
+                      <p className="text-slate-400">{formatDate(b.createdAt)}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      {primaryPayment?.method === "BANK_TRANSFER" ? "Bank Transfer" : "Card Payment"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusBadgeClass(b.status)}`}
+                      >
+                        {b.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900">
+                      {formatLkr(b.totalMinor)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(b)}
+                        className="rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
       {selected && (
-        <AdminModal
-          title={`Booking ${selected.id}`}
-          onClose={() => setSelected(null)}
-        >
-          <div className="space-y-3 text-xs">
-            <p>
-              <strong>Buyer:</strong> {selected.buyerName} ({selected.buyerEmail}, {selected.buyerPhone})
-            </p>
-            <p>
-              <strong>Event:</strong> {selected.eventTitle} — {selected.eventVenue}, {selected.eventCity}
-            </p>
-            <p>
-              <strong>Payment Method:</strong>{" "}
-              {selected.paymentMethod === "CARD_SANDBOX" ? "Card Payment" : "Bank Transfer"}
-            </p>
-            {selected.receiptUrl && (
-              <p>
-                <strong>Bank Receipt:</strong>{" "}
-                <a
-                  href={selected.receiptUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sky-700 underline break-all"
-                >
-                  {selected.receiptUrl}
-                </a>
-              </p>
-            )}
-            <div className="rounded-lg border border-slate-200 p-3 space-y-1">
-              {selected.lines.map((l) => (
-                <div key={l.tierId} className="flex justify-between">
-                  <span>
-                    {l.tierName} × {l.qty}
-                  </span>
-                  <span className="font-semibold">{formatLkr(l.lineTotalMinor)}</span>
-                </div>
-              ))}
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold">
-                <span>Total</span>
-                <span>{formatLkr(selected.totalMinor)}</span>
+        <AdminModal title={`Booking ${selected.reference}`} onClose={() => setSelected(null)}>
+          <div className="space-y-4 text-xs">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <p className="text-slate-500">Buyer</p>
+                <p className="font-semibold text-slate-900">{selected.buyerName}</p>
+                <p className="text-slate-600">{selected.buyerEmail}</p>
+                <p className="text-slate-600">{selected.buyerWhatsapp}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Event</p>
+                <p className="font-semibold text-slate-900">{selected.event.title}</p>
+                <p className="text-slate-600">{selected.event.venue}</p>
+                <p className="text-slate-600">{formatDate(selected.event.startsAt)}</p>
               </div>
             </div>
 
-            {selected.ticketIds.length > 0 && (
-              <div className="rounded-lg bg-emerald-50 p-3 font-mono font-bold text-emerald-800">
-                Ticket ID(s): {selected.ticketIds.join(", ")}
+            {selected.payments.map((p) => (
+              <div key={p.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="font-semibold text-slate-800">
+                  Payment: {p.method} · {p.status} · {formatLkr(p.amountMinor)}
+                </p>
+                {p.receiptUrl && (
+                  <p className="mt-1">
+                    Receipt:{" "}
+                    <a
+                      href={p.receiptUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="break-all text-sky-700 underline"
+                    >
+                      {p.receiptUrl}
+                    </a>
+                  </p>
+                )}
               </div>
-            )}
+            ))}
 
-            <div className="flex flex-wrap gap-2 pt-2">
-              {(selected.status === "WAITING_CONFIRMATION" ||
-                selected.status === "PAYMENT_RECEIVED_PENDING_CONFIRM") && (
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-700">Tickets ({selected.tickets.length})</p>
+              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                {selected.tickets.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between px-3 py-2">
+                    <span className="font-mono font-semibold text-slate-900">{t.code}</span>
+                    <span className="text-slate-600">{t.tier.name}</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      {t.status}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+              {(selected.status === "PENDING_MANUAL_REVIEW" || selected.status === "PENDING_PAYMENT") && (
                 <>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleConfirm(selected)}
-                    className="rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                   >
-                    Confirm &amp; Open WhatsApp
+                    {busy ? "Processing..." : "Verify & Confirm"}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleReject(selected)}
-                    className="rounded-lg border border-red-200 px-3 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    onClick={() => void handleCancel(selected)}
+                    className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                   >
-                    Reject &amp; Restore
+                    Cancel &amp; Restore Tickets
                   </button>
                 </>
               )}
               {selected.status === "CONFIRMED" && (
                 <a
-                  href={buildWhatsAppConfirmUrl(selected)}
+                  href={buildBookingWhatsAppUrl(selected)}
                   target="_blank"
                   rel="noreferrer"
-                  className="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white hover:bg-emerald-800"
+                  className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700"
                 >
-                  Open WhatsApp ↗
+                  Open WhatsApp Confirmation
                 </a>
               )}
             </div>
@@ -344,7 +365,13 @@ function BookingsContent() {
 
 export default function AdminBookingsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading bookings...</div>}>
+    <Suspense
+      fallback={
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Loading bookings...
+        </div>
+      }
+    >
       <BookingsContent />
     </Suspense>
   );
