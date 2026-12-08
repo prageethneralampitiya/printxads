@@ -2,15 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useHomeConfig } from "@/lib/home-config";
 import { UI_COPY, useLang } from "@/lib/i18n";
 
 export function Footer() {
+  const pathname = usePathname();
+  const isHome = pathname === "/";
   const { shop, testimonials } = useHomeConfig();
   const [lang] = useLang();
   const copy = UI_COPY[lang];
   const wa = shop.whatsappNumber.replace(/[^0-9]/g, "") || "94000000000";
-  const cards = testimonials ?? [];
+  const cards = isHome ? (testimonials ?? []) : [];
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const pausedRef = useRef(false);
@@ -154,7 +157,7 @@ export function Footer() {
         </div>
       )}
 
-      <div className="container-x relative z-10 grid gap-10 py-14 md:grid-cols-4">
+      <div className="container-x relative z-10 grid gap-10 py-14 md:grid-cols-5">
         <div className="md:col-span-2">
           <p className="flex items-center gap-2 font-display text-xl tracking-[0.18em] text-white">
             {shop.logoUrl ? (
@@ -180,6 +183,14 @@ export function Footer() {
             <li><Link className="text-white/75 hover:text-white" href="/studio">{copy.footer.designStudio}</Link></li>
             <li><Link className="text-white/75 hover:text-white" href="/invitations">{copy.nav.invitations}</Link></li>
             <li><Link className="text-white/75 hover:text-white" href="/track">{copy.nav.track}</Link></li>
+          </ul>
+        </nav>
+        <nav aria-label="Customer Information">
+          <p className="text-xs uppercase tracking-[0.2em] text-[#a799ff]">Customer Information</p>
+          <ul className="mt-3 space-y-2 text-sm">
+            <li><Link className="text-white/75 hover:text-white" href="/refund-policy">Refund &amp; Cancellation Policy</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/privacy-policy">Privacy Policy</Link></li>
+            <li><Link className="text-white/75 hover:text-white" href="/terms">Terms &amp; Conditions</Link></li>
           </ul>
         </nav>
         <div>
