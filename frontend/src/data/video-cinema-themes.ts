@@ -7,7 +7,11 @@ export type VideoCinemaThemeId =
   | "ariya-pearl"
   | "golden-poruwa"
   | "emerald-nikah"
-  | "midnight-film";
+  | "midnight-film"
+  | "ivory-archway-doors"
+  | "emerald-mihrab-nikah"
+  | "marigold-mandapam"
+  | "lucky-date-slot";
 
 export interface VideoCinemaConfig {
   themeId: VideoCinemaThemeId;
@@ -19,6 +23,13 @@ export interface VideoCinemaConfig {
   musicUrl: string;
   enableScratchDate: boolean;
   enablePetals: boolean;
+  includeKissScene?: boolean;
+  customVideoUrl?: string;
+  customAudioUrl?: string;
+  customStopAtSec?: number;
+  customPlaybackRate?: number;
+  customHasKissScene?: boolean;
+  customNoKissStopAtSec?: number;
   ceremonyTitle: string;
   ceremonyTime: string;
   receptionTitle: string;
@@ -36,6 +47,7 @@ export const DEFAULT_VIDEO_CINEMA_CONFIG: VideoCinemaConfig = {
   musicUrl: "",
   enableScratchDate: true,
   enablePetals: true,
+  includeKissScene: false,
   ceremonyTitle: "Poruwa Ceremony",
   ceremonyTime: "09:18 AM · Auspicious Time",
   receptionTitle: "Wedding Reception",
@@ -65,8 +77,12 @@ export interface VideoCinemaTheme {
   videoSrc?: string;
   audioSrc?: string;
   stopAtSec?: number;
+  hasKissScene?: boolean;
+  noKissStopAtSec?: number;
   playbackRate?: number;
   overlayLayout?: "center-veil" | "highlight-center";
+  coverStyle?: "double-doors" | "silk-curtain" | "date-slot";
+  coverEmblem?: "rings" | "crescent" | "lamp" | "heart";
 }
 
 const R2_BASE = (
@@ -102,7 +118,7 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
   },
   "royal-kandyan-kiss": {
     id: "royal-kandyan-kiss",
-    label: "Royal Kandyan Kiss (Gajaga Wannama Remix)",
+    label: "Royal Kandyan Romance (Gajaga Wannama Remix)",
     pageBg: "#f6efe4",
     surfaceBg: "#fffbf4",
     cardBg: "#fffbf4",
@@ -118,12 +134,14 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     videoSrc: r2Media("/invitations-media/royal-kandyan-kiss/video.mp4"),
     audioSrc: r2Media("/invitations-media/royal-kandyan-kiss/audio.mp3"),
     stopAtSec: 3.85,
+    hasKissScene: true,
+    noKissStopAtSec: 1.45,
     playbackRate: 0.58,
     overlayLayout: "highlight-center",
   },
   "perfect-kiss": {
     id: "perfect-kiss",
-    label: "Starlit Beach Kiss (Ed Sheeran – Perfect)",
+    label: "Starlit Beach Romance (Ed Sheeran – Perfect)",
     pageBg: "#f4ece6",
     surfaceBg: "#fffaf5",
     cardBg: "#fffaf5",
@@ -139,6 +157,8 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     videoSrc: r2Media("/invitations-media/perfect-kiss/video.mp4"),
     audioSrc: r2Media("/invitations-media/perfect-kiss/audio.mp3"),
     stopAtSec: 3.85,
+    hasKissScene: true,
+    noKissStopAtSec: 1.45,
     playbackRate: 0.58,
     overlayLayout: "highlight-center",
   },
@@ -242,5 +262,85 @@ export const VIDEO_CINEMA_THEMES: Record<VideoCinemaThemeId, VideoCinemaTheme> =
     textMuted: "rgba(248, 246, 240, 0.75)",
     isLight: false,
     petalColor: "rgba(226, 193, 123, 0.65)",
+  },
+  "ivory-archway-doors": {
+    id: "ivory-archway-doors",
+    label: "Ivory Archway Doors (3D Swinging Chapel Doors)",
+    pageBg: "#f6f1e7",
+    surfaceBg: "#fffdf8",
+    cardBg: "#fffdf8",
+    envelopeTop: "#f9f4ea",
+    envelopeBottom: "#e9decb",
+    sealBg: "radial-gradient(circle at 35% 30%, #fff8e1 0%, #c8a45c 58%, #7d5d24 100%)",
+    sealRing: "#b8924a",
+    accent: "#9e7b38",
+    textPrimary: "#2e2418",
+    textMuted: "rgba(46, 36, 24, 0.74)",
+    isLight: true,
+    petalColor: "rgba(218, 190, 130, 0.65)",
+    openingBackdropImg: "/images/invitations/ivory-archway-sanctuary.jpg",
+    heroBackdropImg: "/images/invitations/ivory-archway-sanctuary.jpg",
+    coverStyle: "double-doors",
+    coverEmblem: "rings",
+  },
+  "emerald-mihrab-nikah": {
+    id: "emerald-mihrab-nikah",
+    label: "Emerald Mihrab Nikah (Lanterns & Silk Curtain)",
+    pageBg: "#08241b",
+    surfaceBg: "#10392b",
+    cardBg: "#faf7f0",
+    envelopeTop: "#124938",
+    envelopeBottom: "#072017",
+    sealBg: "radial-gradient(circle at 35% 30%, #fff4cf 0%, #d4af37 58%, #806114 100%)",
+    sealRing: "#d4af37",
+    accent: "#d4af37",
+    textPrimary: "#f7f5ef",
+    textMuted: "rgba(247, 245, 239, 0.78)",
+    isLight: false,
+    petalColor: "rgba(212, 175, 55, 0.65)",
+    openingBackdropImg: "/images/invitations/emerald-nikah-lanterns.jpg",
+    heroBackdropImg: "/images/invitations/emerald-nikah-lanterns.jpg",
+    coverStyle: "silk-curtain",
+    coverEmblem: "crescent",
+  },
+  "marigold-mandapam": {
+    id: "marigold-mandapam",
+    label: "Marigold Mandapam (Silk Drape & Kuthuvilakku)",
+    pageBg: "#3b1019",
+    surfaceBg: "#521824",
+    cardBg: "#fffaf0",
+    envelopeTop: "#6d1b2c",
+    envelopeBottom: "#300912",
+    sealBg: "radial-gradient(circle at 35% 30%, #fff3c4 0%, #e0a938 58%, #8c5c0e 100%)",
+    sealRing: "#e0a938",
+    accent: "#e0a938",
+    textPrimary: "#fffaf0",
+    textMuted: "rgba(255, 250, 240, 0.8)",
+    isLight: false,
+    petalColor: "rgba(245, 178, 56, 0.75)",
+    openingBackdropImg: "/images/invitations/marigold-mandapam-arch.jpg",
+    heroBackdropImg: "/images/invitations/marigold-mandapam-arch.jpg",
+    coverStyle: "silk-curtain",
+    coverEmblem: "lamp",
+  },
+  "lucky-date-slot": {
+    id: "lucky-date-slot",
+    label: "Lucky Date Slot Reveal (Interactive Save-the-Date)",
+    pageBg: "#fbf3f5",
+    surfaceBg: "#ffffff",
+    cardBg: "#ffffff",
+    envelopeTop: "#fde8ee",
+    envelopeBottom: "#f5d3dd",
+    sealBg: "radial-gradient(circle at 35% 30%, #ffd6e0 0%, #c9466e 60%, #7a213d 100%)",
+    sealRing: "#c9466e",
+    accent: "#c9466e",
+    textPrimary: "#2b1e24",
+    textMuted: "rgba(43, 30, 36, 0.72)",
+    isLight: true,
+    petalColor: "rgba(232, 130, 160, 0.7)",
+    openingBackdropImg: "/images/invitations/ivory-archway-sanctuary.jpg",
+    heroBackdropImg: "/images/invitations/ivory-archway-sanctuary.jpg",
+    coverStyle: "date-slot",
+    coverEmblem: "heart",
   },
 };

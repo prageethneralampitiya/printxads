@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { getAdminSession } from "@/lib/admin-auth";
 import { API_BASE, mapApiEvent, type ApiEvent } from "@/lib/api";
+import { loadBookingsWithETag, loadEventsWithETag } from "@/lib/events-r2";
 
 export const dynamic = "force-dynamic";
 
@@ -17,19 +19,24 @@ export async function GET(req: Request) {
     const includeBookings = searchParams.get("bookings") === "1";
 
     if (!includeBookings) {
-      const evRes = await fetch(`${API_BASE}/events`, {
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!evRes.ok) {
-        return NextResponse.json(
-          { error: "Unable to load events from the PostgreSQL backend." },
-          { status: 503 },
-        );
+      try {
+        const evRes = await fetch(`${API_BASE}/events`, {
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+        });
+        if (evRes.ok) {
+          const apiEvents = (await evRes.json()) as ApiEvent[];
+          return NextResponse.json(
+            { events: apiEvents.map(mapApiEvent) },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        }
+      } catch {
+        // Fall through to Cloudflare R2 event store
       }
-      const apiEvents = (await evRes.json()) as ApiEvent[];
+      const { data: r2Events } = await loadEventsWithETag();
       return NextResponse.json(
-        { events: apiEvents.map(mapApiEvent) },
+        { events: r2Events },
         { headers: { "Cache-Control": "no-store" } },
       );
     }
@@ -37,6 +44,17 @@ export async function GET(req: Request) {
     const cookieStore = await cookies();
     const staffToken = cookieStore.get(STAFF_COOKIE_NAME)?.value;
     if (!staffToken) {
+      const admin = await getAdminSession();
+      if (admin) {
+        const [{ data: r2Events }, { data: r2Bookings }] = await Promise.all([
+          loadEventsWithETag(),
+          loadBookingsWithETag(),
+        ]);
+        return NextResponse.json(
+          { events: r2Events, bookings: r2Bookings },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
       return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
     }
 

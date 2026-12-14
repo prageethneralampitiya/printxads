@@ -54,6 +54,10 @@ export function LuxuryEnvelopeVideoInvitation({
   fullscreen = false,
   autoPlayMusic = false,
   enabledSections,
+  sectionOrder,
+  dressCode,
+  galleryImages,
+  contacts,
 }: {
   data: NilameInviteData;
   config?: Partial<VideoCinemaConfig>;
@@ -61,6 +65,7 @@ export function LuxuryEnvelopeVideoInvitation({
   fullscreen?: boolean;
   autoPlayMusic?: boolean;
   enabledSections?: Record<string, boolean>;
+  sectionOrder?: string[];
   dressCode?: string;
   galleryImages?: string[];
   contacts?: Array<{ label: string; phone: string }>;
@@ -70,29 +75,53 @@ export function LuxuryEnvelopeVideoInvitation({
     ...config,
   };
   const theme = VIDEO_CINEMA_THEMES[mergedConfig.themeId] ?? VIDEO_CINEMA_THEMES["luxury-envelope-video"];
-  const videoSrc = theme.videoSrc ?? DEFAULT_VIDEO_SRC;
-  const audioSrc = theme.audioSrc ?? DEFAULT_AUDIO_SRC;
-  const stopAtSec = theme.stopAtSec ?? DEFAULT_STOP_AT_SEC;
-  const playbackRate = theme.playbackRate ?? DEFAULT_PLAYBACK_RATE;
+  const videoSrc = mergedConfig.customVideoUrl || theme.videoSrc || DEFAULT_VIDEO_SRC;
+  // When a custom video is provided without a separate MP3, extract & play its embedded audio track via <audio>
+  const audioSrc =
+    mergedConfig.customAudioUrl ||
+    mergedConfig.musicUrl ||
+    (mergedConfig.customVideoUrl ? mergedConfig.customVideoUrl : theme.audioSrc || DEFAULT_AUDIO_SRC);
+  const includeKiss = Boolean(mergedConfig.includeKissScene);
+  const effectiveHasKiss = Boolean(mergedConfig.customHasKissScene ?? theme.hasKissScene);
+  const effectiveNoKissStop = mergedConfig.customNoKissStopAtSec ?? theme.noKissStopAtSec;
+  const effectiveBaseStop = mergedConfig.customStopAtSec ?? theme.stopAtSec ?? DEFAULT_STOP_AT_SEC;
+  const stopAtSec =
+    effectiveHasKiss && !includeKiss && effectiveNoKissStop !== undefined
+      ? effectiveNoKissStop
+      : effectiveBaseStop;
+  const playbackRate = mergedConfig.customPlaybackRate ?? theme.playbackRate ?? DEFAULT_PLAYBACK_RATE;
   const overlayLayout = theme.overlayLayout ?? "center-veil";
   const isHighlightCenter = overlayLayout === "highlight-center";
   const show = (key: string) => (enabledSections ? enabledSections[key] !== false : true);
+  const getOrder = (key: string, fallback: number) => {
+    if (!sectionOrder?.length) return fallback;
+    const idx = sectionOrder.indexOf(key);
+    return idx >= 0 ? idx : fallback;
+  };
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const [revealed, setRevealed] = useState(false);
+  const [softFade, setSoftFade] = useState(false);
   const [revealStep, setRevealStep] = useState(0); // 0..5 slow staggered reveal after light stops
   const [musicOn, setMusicOn] = useState(autoPlayMusic);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [countdown, setCountdown] = useState({ d: "00", h: "00", m: "00", s: "00" });
 
   // Clean RSVP state
-  const [rsvpName, setRsvpName] = useState(mergedConfig.guestGreeting.replace(/^Dear\s+/i, ""));
+  const [rsvpName, setRsvpName] = useState(
+    data.guestName || mergedConfig.guestGreeting.replace(/^Dear\s+/i, ""),
+  );
   const [rsvpAttending, setRsvpAttending] = useState<"yes" | "no">("yes");
-  const [rsvpGuests, setRsvpGuests] = useState(2);
+  const [rsvpGuests, setRsvpGuests] = useState(data.guestPartySize ?? 2);
   const [rsvpSent, setRsvpSent] = useState(false);
+
+  useEffect(() => {
+    if (data.guestName) setRsvpName(data.guestName);
+    if (data.guestPartySize !== undefined) setRsvpGuests(data.guestPartySize);
+  }, [data.guestName, data.guestPartySize]);
 
   const bInitial = (data.brideName.trim()[0] || "S").toUpperCase();
   const gInitial = (data.groomName.trim()[0] || "R").toUpperCase();
@@ -127,6 +156,9 @@ export function LuxuryEnvelopeVideoInvitation({
 
     const startSlowPlay = () => {
       v.muted = true;
+      v.currentTime = 0;
+      setRevealed(false);
+      setSoftFade(false);
       v.playbackRate = playbackRate;
       void v.play().catch(() => {});
     };
@@ -138,11 +170,21 @@ export function LuxuryEnvelopeVideoInvitation({
     }
 
     let rafId = 0;
+    let fadeTriggered = false;
+    const fadeLeadSec = 0.55;
+
     const watchFrame = () => {
-      if (!v.paused && v.currentTime >= stopAtSec) {
-        v.pause();
-        setRevealed(true);
-        return;
+      if (!v.paused) {
+        const remaining = stopAtSec - v.currentTime;
+        if (!fadeTriggered && remaining <= fadeLeadSec) {
+          fadeTriggered = true;
+          setSoftFade(true);
+        }
+        if (remaining <= 0) {
+          v.pause();
+          setRevealed(true);
+          return;
+        }
       }
       rafId = requestAnimationFrame(watchFrame);
     };
@@ -369,8 +411,14 @@ export function LuxuryEnvelopeVideoInvitation({
             muted
             playsInline
             preload="auto"
-            onEnded={() => setRevealed(true)}
-            className="h-full w-full object-cover"
+            onEnded={() => {
+              setSoftFade(true);
+              setRevealed(true);
+            }}
+            className="h-full w-full object-cover transition-transform duration-[1400ms] ease-out will-change-transform"
+            style={{
+              transform: softFade || revealed ? "scale(1.03)" : "scale(1)",
+            }}
           />
 
           {/* Skip button ONLY while couple is walking (zero text or names shown yet!) */}
@@ -395,7 +443,7 @@ export function LuxuryEnvelopeVideoInvitation({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-[1600ms] ease-out"
             style={{
-              opacity: revealed ? 1 : 0,
+              opacity: revealed || softFade ? 1 : 0,
               background: isHighlightCenter
                 ? theme.isLight
                   ? "linear-gradient(180deg, rgba(255,250,242,0.88) 0%, rgba(255,250,242,0.52) 18%, rgba(255,250,242,0) 32%, rgba(255,250,242,0) 64%, rgba(246,239,228,0.72) 82%, rgba(244,235,217,0.96) 100%)"
@@ -609,10 +657,35 @@ export function LuxuryEnvelopeVideoInvitation({
         {/* ============================================================
             STAGE 2: CLEAN, MINIMAL DETAILS & RSVP BELOW
            ============================================================ */}
-        <div className="space-y-6 bg-[#f4ebd9] px-5 pb-20 pt-4 text-center">
+        <div className="flex flex-col gap-6 bg-[#f4ebd9] px-5 pb-20 pt-4 text-center">
+          {/* STORY / COUPLE MESSAGE */}
+          {show("story") && (data.purposeText || data.brideParents || data.groomParents) && (
+            <section
+              id="lux-story"
+              style={{ order: getOrder("story", 1) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm"
+            >
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
+                Our Story &amp; Blessings
+              </p>
+              {(data.brideParents || data.groomParents) && (
+                <p className="mt-2 font-serif text-xs leading-relaxed text-[#634c33]">
+                  {data.brideParents}
+                  {data.brideParents && data.groomParents ? " & " : ""}
+                  {data.groomParents}
+                </p>
+              )}
+              {data.purposeText && (
+                <p className="mt-2 font-serif text-sm leading-relaxed text-[#2f2114]">
+                  {data.purposeText}
+                </p>
+              )}
+            </section>
+          )}
+
           {/* LIVE COUNTDOWN */}
           {show("countdown") && (
-            <section aria-label="Wedding countdown">
+            <section id="lux-countdown" style={{ order: getOrder("countdown", 2) }} aria-label="Wedding countdown">
               <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.25em] text-[#8a6526]">
                 Counting Down
               </p>
@@ -639,7 +712,11 @@ export function LuxuryEnvelopeVideoInvitation({
 
           {/* CLEAN WEDDING DETAILS (NAMES, DATE, TIME & VENUE) */}
           {(show("events") || show("venue")) && (
-            <section className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm">
+            <section
+              id="lux-details"
+              style={{ order: Math.min(getOrder("events", 3), getOrder("venue", 6)) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm"
+            >
               <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
                 Wedding Details
               </p>
@@ -651,12 +728,39 @@ export function LuxuryEnvelopeVideoInvitation({
                 {data.timeText}
               </p>
 
-              <div className="my-3.5 border-t border-[#b8924a]/25 pt-3.5">
-                <p className="font-serif text-base font-bold text-[#2f2114]">{data.hotelTitle}</p>
-                <p className="font-serif text-xs text-[#634c33]">
-                  {data.hotelSubtitle} {data.hotelLocation}
-                </p>
-              </div>
+              {show("events") && (mergedConfig.ceremonyTitle || mergedConfig.receptionTitle) && (
+                <div className="mt-3.5 grid gap-2 border-t border-[#b8924a]/20 pt-3.5 text-left sm:grid-cols-2">
+                  {mergedConfig.ceremonyTitle && (
+                    <div className="rounded-xl border border-[#b8924a]/25 bg-white/80 p-3">
+                      <p className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#9a722c]">
+                        {mergedConfig.ceremonyTitle}
+                      </p>
+                      <p className="mt-0.5 font-serif text-xs text-[#2f2114]">
+                        {mergedConfig.ceremonyTime}
+                      </p>
+                    </div>
+                  )}
+                  {mergedConfig.receptionTitle && (
+                    <div className="rounded-xl border border-[#b8924a]/25 bg-white/80 p-3">
+                      <p className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#9a722c]">
+                        {mergedConfig.receptionTitle}
+                      </p>
+                      <p className="mt-0.5 font-serif text-xs text-[#2f2114]">
+                        {mergedConfig.receptionTime}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {show("venue") && (
+                <div id="lux-venue" className="my-3.5 border-t border-[#b8924a]/25 pt-3.5">
+                  <p className="font-serif text-base font-bold text-[#2f2114]">{data.hotelTitle}</p>
+                  <p className="font-serif text-xs text-[#634c33]">
+                    {data.hotelSubtitle} {data.hotelLocation}
+                  </p>
+                </div>
+              )}
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <a
@@ -679,9 +783,68 @@ export function LuxuryEnvelopeVideoInvitation({
             </section>
           )}
 
+          {/* DRESS CODE & COLOR PALETTE */}
+          {show("dresscode") && (dressCode || mergedConfig.paletteSwatches?.length > 0) && (
+            <section
+              style={{ order: getOrder("dresscode", 4) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm"
+            >
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
+                Dress Code
+              </p>
+              {dressCode && (
+                <p className="mt-2 font-serif text-sm text-[#2f2114]">{dressCode}</p>
+              )}
+              {mergedConfig.paletteSwatches?.length > 0 && (
+                <div className="mt-3 flex items-center justify-center gap-2.5">
+                  {mergedConfig.paletteSwatches.map((hex, i) => (
+                    <span
+                      key={`${hex}-${i}`}
+                      title={hex}
+                      className="h-6 w-6 rounded-full border border-black/15 shadow-sm"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* PHOTO GALLERY */}
+          {show("gallery") && galleryImages && galleryImages.length > 0 && (
+            <section
+              id="lux-gallery"
+              style={{ order: getOrder("gallery", 5) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm"
+            >
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
+                Photo Gallery
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {galleryImages.map((src, i) => (
+                  <div
+                    key={`${src}-${i}`}
+                    className="aspect-[4/5] overflow-hidden rounded-xl border border-[#b8924a]/25 bg-[#f4ebd9]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={src}
+                      alt={`Gallery photo ${i + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* SIMPLE RSVP FORM */}
           {show("rsvp") && (
-            <section className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 text-left shadow-sm">
+            <section
+              id="lux-rsvp"
+              style={{ order: getOrder("rsvp", 7) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 text-left shadow-sm"
+            >
               <p className="text-center font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
                 R.S.V.P
               </p>
@@ -758,8 +921,39 @@ export function LuxuryEnvelopeVideoInvitation({
             </section>
           )}
 
+          {/* CONTACTS SECTION */}
+          {show("contacts") && contacts && contacts.length > 0 && (
+            <section
+              style={{ order: getOrder("contacts", 8) }}
+              className="rounded-2xl border border-[#b8924a]/35 bg-[#fffaf0] p-5 shadow-sm"
+            >
+              <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.24em] text-[#9a722c]">
+                Family Contacts
+              </p>
+              <div className="mt-3 space-y-2 text-xs">
+                {contacts.map((c, i) => (
+                  <div
+                    key={`${c.label}-${i}`}
+                    className="flex items-center justify-between rounded-xl border border-[#b8924a]/20 bg-white px-3.5 py-2"
+                  >
+                    <span className="font-semibold text-[#2f2114]">{c.label}</span>
+                    <a
+                      href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}
+                      className="font-mono text-[11px] font-semibold text-[#8a6526] hover:underline"
+                    >
+                      {c.phone}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* MINIMAL MONOGRAM FOOTER */}
-          <footer className="border-t border-[#b8924a]/30 pt-5 text-center">
+          <footer style={{ order: 99 }} className="border-t border-[#b8924a]/30 pt-5 text-center">
+            {data.endingText && (
+              <p className="mb-3 font-serif text-xs italic text-[#634c33]">{data.endingText}</p>
+            )}
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#b8924a]/50 bg-[#fffaf0]">
               <span className="font-serif text-xs font-bold tracking-wider text-[#4a3519]">
                 {bInitial} &amp; {gInitial}
@@ -776,6 +970,63 @@ export function LuxuryEnvelopeVideoInvitation({
         </div>
       </div>
 
+      {/* STICKY MOBILE-APP BOTTOM NAVIGATION BAR (inspired by invitation.lk) */}
+      {revealed && (
+        <nav
+          aria-label="Invitation quick navigation"
+          className="absolute inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[#b8924a]/30 bg-[#fffaf0]/95 px-2 py-2 text-[9px] font-bold uppercase tracking-wider text-[#5c4320] backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => scrollerRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
+            className="px-2 py-1 hover:text-[#9a722c]"
+          >
+            Home
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              scrollerRef.current
+                ?.querySelector("#lux-details")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
+            className="px-2 py-1 hover:text-[#9a722c]"
+          >
+            Details
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              scrollerRef.current
+                ?.querySelector("#lux-rsvp")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
+            className="rounded-full bg-[#876734] px-3 py-1.5 text-[#fffaf0] shadow-sm hover:opacity-90"
+          >
+            RSVP
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              scrollerRef.current
+                ?.querySelector("#lux-gallery")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
+            className="px-2 py-1 hover:text-[#9a722c]"
+          >
+            Gallery
+          </button>
+          <a
+            href={data.mapUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-2 py-1 hover:text-[#9a722c]"
+          >
+            Map
+          </a>
+        </nav>
+      )}
+
       {/* FLOATING ROMANTIC BACKGROUND MUSIC TOGGLE (separate from muted video) */}
       <button
         type="button"
@@ -785,7 +1036,7 @@ export function LuxuryEnvelopeVideoInvitation({
         }}
         aria-pressed={musicOn}
         aria-label={musicOn ? "Mute background music" : "Play background music"}
-        className="absolute bottom-4 left-4 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-[#d6b36b]/55 bg-[#fffaf0]/90 text-xs text-[#3b2a19] shadow-md backdrop-blur transition hover:scale-105"
+        className="absolute bottom-14 left-4 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-[#d6b36b]/55 bg-[#fffaf0]/90 text-xs text-[#3b2a19] shadow-md backdrop-blur transition hover:scale-105"
       >
         {musicOn ? "🔊" : "🔇"}
       </button>

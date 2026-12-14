@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NilameInviteData } from "@/components/NilameInvitation";
 import { CinemaMotionCanvas } from "@/components/CinemaMotionCanvas";
+import { CreativeCoverReveal } from "@/components/invitation-entries/CreativeCoverReveal";
 import { ScrollCinemaStory } from "@/components/ScrollCinemaStory";
 import { LuxuryEnvelopeVideoInvitation } from "@/components/LuxuryEnvelopeVideoInvitation";
 import {
@@ -205,6 +206,7 @@ export function VideoCinemaInvitation(props: {
   compact?: boolean;
   autoPlayMusic?: boolean;
   enabledSections?: Record<string, boolean>;
+  sectionOrder?: string[];
   dressCode?: string;
   galleryImages?: string[];
   contacts?: Array<{ label: string; phone: string }>;
@@ -220,6 +222,7 @@ export function VideoCinemaInvitation(props: {
         compact={props.compact}
         autoPlayMusic={props.autoPlayMusic}
         enabledSections={props.enabledSections}
+        sectionOrder={props.sectionOrder}
         dressCode={props.dressCode}
         galleryImages={props.galleryImages}
         contacts={props.contacts}
@@ -245,6 +248,7 @@ function StandardVideoCinemaInvitation({
   themeId?: VideoCinemaThemeId;
   compact?: boolean;
   enabledSections?: Record<string, boolean>;
+  sectionOrder?: string[];
   dressCode?: string;
   galleryImages?: string[];
   contacts?: Array<{ label: string; phone: string }>;
@@ -460,8 +464,25 @@ function StandardVideoCinemaInvitation({
         <audio ref={audioRef} src={mergedConfig.musicUrl} loop preload="auto" aria-hidden="true" />
       )}
 
-      {/* PHASE 1: REALISTIC FOLDED LINEN ENVELOPE & ORGANIC MOLTEN WAX SEAL GATE */}
-      {phase === "gate" && (
+      {/* PHASE 1: CREATIVE COVER REVEAL OR FOLDED LINEN ENVELOPE & WAX SEAL GATE */}
+      {phase === "gate" && theme.coverStyle ? (
+        <CreativeCoverReveal
+          styleType={theme.coverStyle}
+          coupleNames={`${data.brideName} & ${data.groomName}`}
+          monogram={`${data.brideName.charAt(0).toUpperCase()} & ${data.groomName.charAt(0).toUpperCase()}`}
+          guestGreeting={data.guestName ? `Dear ${data.guestName}` : mergedConfig.guestGreeting}
+          targetDateIso={data.targetDateIso}
+          dateLabel={data.dateLabel}
+          accent={theme.accent}
+          bgTop={theme.envelopeTop}
+          bgBottom={theme.envelopeBottom}
+          emblem={theme.coverEmblem}
+          onOpen={() => {
+            setMusicOn(true);
+            setPhase("open");
+          }}
+        />
+      ) : phase === "gate" && (
         <div
           className="absolute inset-0 z-30 overflow-hidden text-center"
           style={{

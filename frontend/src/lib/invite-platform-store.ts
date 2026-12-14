@@ -78,27 +78,14 @@ export interface InvitePlatformState {
 
 export const PLATFORM_TEMPLATES = [
   { id: "luxury-wax-seal-video", label: "Golden Doorway Arrival (Slow-Mo Video + Light Reveal)", bgFront: "#f4ebd9", bgDetails: "#fffaf0", accent: "#9a722c", gold: "#b8924a", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "luxury-envelope-video" as VideoCinemaThemeId },
-  { id: "royal-kandyan-kiss", label: "Royal Kandyan Kiss (Gajaga Wannama Remix + Kiss Highlight)", bgFront: "#f6efe4", bgDetails: "#fffbf4", accent: "#a6752b", gold: "#c49a47", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "royal-kandyan-kiss" as VideoCinemaThemeId },
-  { id: "perfect-kiss", label: "Starlit Beach Kiss (Ed Sheeran Perfect + Twilight Highlight)", bgFront: "#272d54", bgDetails: "#fffaf5", accent: "#d9a468", gold: "#e5be8a", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "perfect-kiss" as VideoCinemaThemeId },
+  { id: "royal-kandyan-kiss", label: "Royal Kandyan Romance (Gajaga Wannama Remix)", bgFront: "#f6efe4", bgDetails: "#fffbf4", accent: "#a6752b", gold: "#c49a47", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "royal-kandyan-kiss" as VideoCinemaThemeId },
+  { id: "perfect-kiss", label: "Starlit Beach Romance (Ed Sheeran – Perfect)", bgFront: "#272d54", bgDetails: "#fffaf5", accent: "#d9a468", gold: "#e5be8a", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "perfect-kiss" as VideoCinemaThemeId },
   { id: "church-arrival", label: "Church Arrival (Watercolor Linen + Story Book)", bgFront: "#f7f3ec", bgDetails: "#fbf9f4", accent: "#a98a4a", gold: "#a98a4a", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "church-arrival" as VideoCinemaThemeId },
   { id: "royal-car-arrival", label: "Royal Car Arrival (Scroll Cinema + Wax Seal)", bgFront: "#16211e", bgDetails: "#21322d", accent: "#d1b58a", gold: "#d1b58a", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "royal-arrival" as VideoCinemaThemeId },
-  { id: "ariya-pearl-cinema", label: "Ariya Pearl (Video Cinema + Wax Seal)", bgFront: "#f7f3eb", bgDetails: "#fbf9f4", accent: "#a8863d", gold: "#d1b58a", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "ariya-pearl" as VideoCinemaThemeId },
-  { id: "golden-poruwa-cinema", label: "Golden Poruwa Film (Video Cinema)", bgFront: "#3b111c", bgDetails: "#280a12", accent: "#dfb163", gold: "#dfb163", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "golden-poruwa" as VideoCinemaThemeId },
-  { id: "emerald-nikah-cinema", label: "Emerald Nikah Cinema (Video + Seal)", bgFront: "#0e382b", bgDetails: "#08241b", accent: "#d4af37", gold: "#d4af37", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "emerald-nikah" as VideoCinemaThemeId },
-  { id: "midnight-film-cinema", label: "Midnight Horizon Film (Signature Video)", bgFront: "#0d1629", bgDetails: "#080e1b", accent: "#e2c17b", gold: "#e2c17b", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "midnight-film" as VideoCinemaThemeId },
-  { id: "royal-navy", label: "Royal Navy & Gold (Luxury Mobile)", bgFront: "#1c2b52", bgDetails: "#141f3d", accent: "#d4b46a", gold: "#d4b46a", entryType: "envelope" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "blush-champagne", label: "Blush Champagne & Rose Gold (Luxury)", bgFront: "#4b2434", bgDetails: "#361824", accent: "#e6b4a2", gold: "#e6b4a2", entryType: "petal-bloom" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "burgundy-velvet", label: "Burgundy Velvet & Gold (Luxury)", bgFront: "#3d0e1a", bgDetails: "#290710", accent: "#dfb163", gold: "#dfb163", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "ivory-pearl", label: "Ivory Pearl & Sage (Light Luxury)", bgFront: "#ece8df", bgDetails: "#e0dacd", accent: "#a8863d", gold: "#a8863d", entryType: "petal-bloom" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "sapphire-silver", label: "Midnight Sapphire & Silver (Luxury)", bgFront: "#0e172a", bgDetails: "#080e1a", accent: "#cbd5e1", gold: "#cbd5e1", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "terracotta-copper", label: "Terracotta Sunset & Copper (Luxury)", bgFront: "#4d2318", bgDetails: "#36160e", accent: "#e29d65", gold: "#e29d65", entryType: "typewriter" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "obsidian-seal", label: "Obsidian Seal (Luxury Mobile)", bgFront: "#151518", bgDetails: "#18181d", accent: "#d4a853", gold: "#dfb163", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "emerald-silk", label: "Emerald Silk Nikah (Luxury Mobile)", bgFront: "#edf5f1", bgDetails: "#f7fbf9", accent: "#0f5c45", gold: "#d4af37", entryType: "typewriter" as InvitationEntryType, layoutStyle: "luxury-mobile" as InvitationLayoutStyle },
-  { id: "ivory-nilame", label: "Ivory Nilame (Classic Slider)", bgFront: "#f4ecee", bgDetails: "#fbf9f6", accent: "#ce2b59", gold: "#dfb163", entryType: "slider" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
-  { id: "kandyan-gold", label: "Kandyan Heritage Gold", bgFront: "#f7efe4", bgDetails: "#fdfaf4", accent: "#8b1e2f", gold: "#c99a49", entryType: "petal-bloom" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
-  { id: "party-violet", label: "Midnight Violet Party", bgFront: "#f1effd", bgDetails: "#faf9ff", accent: "#5b46f6", gold: "#d97706", entryType: "envelope" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
-  { id: "chapel-ivory", label: "Chapel Rose & Ivory", bgFront: "#fdfbf7", bgDetails: "#fefcf9", accent: "#b55e35", gold: "#d1b58a", entryType: "envelope" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
-  { id: "cinematic-golden", label: "Cinematic Golden", bgFront: "#1a1308", bgDetails: "#1f1b10", accent: "#fbbf24", gold: "#f59e0b", entryType: "scroll-cinematic" as InvitationEntryType, layoutStyle: "classic" as InvitationLayoutStyle },
+  { id: "ivory-archway-doors", label: "Ivory Archway Doors (3D Swinging Chapel Doors)", bgFront: "#f6f1e7", bgDetails: "#fffdf8", accent: "#9e7b38", gold: "#c8a45c", entryType: "envelope" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "ivory-archway-doors" as VideoCinemaThemeId },
+  { id: "emerald-mihrab-nikah", label: "Emerald Mihrab Nikah (Lanterns & Silk Curtain)", bgFront: "#08241b", bgDetails: "#10392b", accent: "#d4af37", gold: "#d4af37", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "emerald-mihrab-nikah" as VideoCinemaThemeId },
+  { id: "marigold-mandapam", label: "Marigold Mandapam (Silk Drape & Kuthuvilakku)", bgFront: "#3b1019", bgDetails: "#521824", accent: "#e0a938", gold: "#e0a938", entryType: "wax-seal" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "marigold-mandapam" as VideoCinemaThemeId },
+  { id: "lucky-date-slot", label: "Lucky Date Slot Reveal (Interactive Save-the-Date)", bgFront: "#fde8ee", bgDetails: "#ffffff", accent: "#c9466e", gold: "#d9a468", entryType: "petal-bloom" as InvitationEntryType, layoutStyle: "video-cinema" as InvitationLayoutStyle, cinemaThemeId: "lucky-date-slot" as VideoCinemaThemeId },
 ];
 
 export function getTemplateFeeMinor(templateId: string): number {
@@ -110,9 +97,9 @@ export function getTemplateFeeMinor(templateId: string): number {
 }
 
 export const DEFAULT_PLATFORM_STATE: InvitePlatformState = {
-  templateId: "ivory-nilame",
-  layoutStyle: "classic",
-  entryType: "slider",
+  templateId: "luxury-wax-seal-video",
+  layoutStyle: "video-cinema",
+  entryType: "scroll-cinematic",
   sections: [
     { id: "hero", label: "Hero / couple intro", enabled: true },
     { id: "countdown", label: "Countdown timer", enabled: true },

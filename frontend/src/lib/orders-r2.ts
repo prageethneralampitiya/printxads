@@ -49,8 +49,14 @@ export async function loadListWithETag<T>(key: string): Promise<CasVersioned<T[]
     return existing;
   }
   const empty: T[] = [];
-  const etag = await store.putWithCas(key, empty, null);
-  return { data: empty, etag };
+  try {
+    const etag = await store.putWithCas(key, empty, null);
+    return { data: empty, etag };
+  } catch {
+    const retry = await store.getWithEtag<T[]>(key);
+    if (retry && Array.isArray(retry.data)) return retry;
+    return { data: empty, etag: null };
+  }
 }
 
 export function buildInvitationConfirmWhatsAppUrl(

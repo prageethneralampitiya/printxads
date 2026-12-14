@@ -121,6 +121,7 @@ export function PublicInviteClient({
           config={snapshot.videoCinema}
           data={personalizedData}
           enabledSections={enabledSections}
+          sectionOrder={snapshot.sections.map((s) => s.id)}
           dressCode={snapshot.dressCode}
           galleryImages={snapshot.galleryImages}
           contacts={snapshot.contacts}
@@ -138,6 +139,7 @@ export function PublicInviteClient({
         <NilameInvitation
           data={personalizedData}
           enabledSections={enabledSections}
+          sectionOrder={snapshot.sections.map((s) => s.id)}
           dressCode={snapshot.dressCode}
           galleryImages={snapshot.galleryImages}
           contacts={snapshot.contacts}

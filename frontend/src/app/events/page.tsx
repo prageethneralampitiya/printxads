@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { Placeholder } from "@/components/Placeholder";
 import { fetchEvents } from "@/lib/api";
+import { loadEventsWithETag } from "@/lib/events-r2";
 import { formatDate, formatLkr } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -20,7 +21,8 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function EventsPage() {
-  const events = await fetchEvents();
+  const apiEvents = await fetchEvents();
+  const events = apiEvents ?? (await loadEventsWithETag()).data;
   return (
     <>
       <PageHeader eyebrow="Event tickets" title="Upcoming events" i18nSection="events">

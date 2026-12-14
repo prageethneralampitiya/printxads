@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { API_BASE } from "@/lib/api";
 import {
   ADMIN_COOKIE_NAME,
+  getAdminSession,
+  getExpectedAdminCredentials,
   signAdminToken,
   type AdminSessionUser,
 } from "@/lib/admin-auth";
@@ -22,32 +24,38 @@ export async function GET() {
   try {
     const cookieStore = await cookies();
     const staffToken = cookieStore.get(STAFF_COOKIE_NAME)?.value;
-    if (!staffToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (staffToken) {
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          cache: "no-store",
+          headers: {
+            Cookie: `${STAFF_COOKIE_NAME}=${staffToken}`,
+          },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            user?: { userId?: string; id?: string; email: string; name: string; role: string };
+          };
+          if (data.user) {
+            const user: AdminSessionUser = {
+              id: data.user.id ?? data.user.userId ?? "staff",
+              email: data.user.email,
+              name: data.user.name,
+              role: data.user.role,
+            };
+            return NextResponse.json({ user }, { headers: { "Cache-Control": "no-store" } });
+          }
+        }
+      } catch {
+        // Fall through to signed Next.js admin cookie
+      }
     }
 
-    const res = await fetch(`${API_BASE}/auth/me`, {
-      cache: "no-store",
-      headers: {
-        Cookie: `${STAFF_COOKIE_NAME}=${staffToken}`,
-      },
-    });
-    if (!res.ok) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const localAdmin = await getAdminSession();
+    if (localAdmin) {
+      return NextResponse.json({ user: localAdmin }, { headers: { "Cache-Control": "no-store" } });
     }
-    const data = (await res.json()) as {
-      user?: { userId?: string; id?: string; email: string; name: string; role: string };
-    };
-    if (!data.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const user: AdminSessionUser = {
-      id: data.user.id ?? data.user.userId ?? "staff",
-      email: data.user.email,
-      name: data.user.name,
-      role: data.user.role,
-    };
-    return NextResponse.json({ user }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   } catch {
     return NextResponse.json({ error: "Authentication service unavailable." }, { status: 503 });
   }
@@ -71,10 +79,27 @@ export async function POST(req: Request) {
         body: JSON.stringify({ email, password }),
       });
     } catch {
-      return NextResponse.json(
-        { error: "Backend authentication server is currently unavailable." },
-        { status: 503 },
-      );
+      // NestJS backend unreachable (e.g. Vercel or local without NestJS) — verify via Next.js signed Admin auth
+      const expected = getExpectedAdminCredentials();
+      if (email !== expected.email || password !== expected.password) {
+        return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+      }
+      const user: AdminSessionUser = {
+        id: "admin-1",
+        email: expected.email,
+        name: "Print X Admin",
+        role: "ADMIN",
+      };
+      const adminToken = signAdminToken(user);
+      const res = NextResponse.json({ user });
+      res.cookies.set(ADMIN_COOKIE_NAME, adminToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 12 * 60 * 60,
+      });
+      return res;
     }
 
     const data = (await backendRes.json().catch(() => ({}))) as {

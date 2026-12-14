@@ -145,6 +145,7 @@ export function LuxuryMobileInvitation({
   themeId?: string;
   compact?: boolean;
   enabledSections?: Record<string, boolean>;
+  sectionOrder?: string[];
   dressCode?: string;
   galleryImages?: string[];
   contacts?: Array<{ label: string; phone: string }>;

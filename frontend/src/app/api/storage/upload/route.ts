@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const limit = PUBLIC_FOLDERS.has(folder) ? PUBLIC_MAX_BYTES : MAX_BYTES;
+    const limit = folder === "receipts" ? PUBLIC_MAX_BYTES : MAX_BYTES;
     if (file.size > limit) {
       return NextResponse.json(
         { error: `File exceeds ${Math.round(limit / (1024 * 1024))} MB limit.` },

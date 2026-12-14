@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { fetchEvent, fetchEventStrict } from "@/lib/api";
+import { loadEventBySlug } from "@/lib/events-r2";
 import { formatDate } from "@/lib/format";
 import { Placeholder } from "@/components/Placeholder";
 import { TicketPicker } from "./TicketPicker";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const e = await fetchEvent(slug);
+  const e = (await fetchEvent(slug)) ?? (await loadEventBySlug(slug));
   if (!e) return { title: "Event" };
   return {
     title: `${e.title} — Event Tickets`,
@@ -29,19 +30,9 @@ export default async function EventPage({ params }: Props) {
   const { slug } = await params;
   const result = await fetchEventStrict(slug);
   if (result.status === "not_found") notFound();
-  if (result.status === "error") {
-    return (
-      <div className="container-x py-12">
-        <nav aria-label="Breadcrumb" className="text-sm text-muted">
-          <Link className="hover:text-forest" href="/events">Events</Link>
-        </nav>
-        <div className="mt-6 rounded-2xl border border-red-200 bg-red-50/70 p-8 text-center text-sm text-red-800">
-          {result.message}
-        </div>
-      </div>
-    );
-  }
-  const event = result.event;
+  const resolved = result.status === "ok" ? result.event : await loadEventBySlug(slug);
+  if (!resolved) notFound();
+  const event = resolved;
   return (
     <div className="container-x py-10">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">

@@ -28,6 +28,10 @@ describe("Video Cinema invitation templates & config", () => {
       "golden-poruwa",
       "emerald-nikah",
       "midnight-film",
+      "ivory-archway-doors",
+      "emerald-mihrab-nikah",
+      "marigold-mandapam",
+      "lucky-date-slot",
     ]);
     expect(VIDEO_CINEMA_THEMES["luxury-envelope-video"].videoSrc).toContain(
       "/invitations-media/golden-doorway-arrival/video.mp4",

@@ -9,12 +9,13 @@ import {
   type NilameInviteData,
 } from "@/components/NilameInvitation";
 import { LuxuryMobileInvitation } from "@/components/LuxuryMobileInvitation";
-import { VideoCinemaInvitation } from "@/components/VideoCinemaInvitation";
+import { VideoCinemaInvitation, VIDEO_CINEMA_THEMES } from "@/components/VideoCinemaInvitation";
 import {
   INVITATION_TEMPLATES,
   type InvitationCategory,
   type InvitationTemplate,
 } from "@/data/invitation-templates";
+import type { CustomVideoTemplate } from "@/lib/custom-video-templates";
 import { SRI_LANKA_HOTELS } from "@/data/sri-lanka-hotels";
 import { formatLkr } from "@/lib/format";
 import { useHomeConfig } from "@/lib/home-config";
@@ -32,7 +33,7 @@ const CATEGORIES: ("All" | InvitationCategory)[] = [
   "Kandyan & Poruwa",
   "Church & Christian",
   "Hindu & Tamil",
-  "Nikah & Walima",
+  "Muslim (Nikah & Walima)",
   "Homecoming",
   "Parties & Birthdays",
   "Signature",
@@ -58,12 +59,62 @@ export function InvitationsClient() {
   const [activeCategory, setActiveCategory] = useState<"All" | InvitationCategory>("All");
   const [tierFilter, setTierFilter] = useState<"all" | "standard" | "signature">("all");
   const [search, setSearch] = useState("");
+  const [customVideoTemplates, setCustomVideoTemplates] = useState<InvitationTemplate[]>([]);
   const [selected, setSelected] = useState<InvitationTemplate>(INVITATION_TEMPLATES[0]!);
   const [inviteData, setInviteData] = useState<NilameInviteData>(DEFAULT_NILAME_DATA);
   const [cinemaConfig, setCinemaConfig] = useState<VideoCinemaConfig>(DEFAULT_VIDEO_CINEMA_CONFIG);
 
+  useEffect(() => {
+    void fetch("/api/invitations/templates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { templates?: CustomVideoTemplate[] } | null) => {
+        if (!data?.templates?.length) return;
+        const mapped: InvitationTemplate[] = data.templates.map((t) => ({
+          id: t.id,
+          name: t.name,
+          tagline: t.tagline,
+          category: t.category,
+          badge: "Custom Video",
+          tier: "signature",
+          features: ["9:16 Cinema Video", "Slow-Mo Reveal", "Live Editable", "Background Music"],
+          priceMinor: t.priceMinor,
+          bgGradient: t.isLight
+            ? `linear-gradient(135deg, #2d1e12 0%, ${t.accentHex} 55%, #1a120b 100%)`
+            : `linear-gradient(135deg, #0d1629 0%, ${t.accentHex} 55%, #080e1b 100%)`,
+          cardBg: t.isLight ? "#fffaf0" : "#181822",
+          accentHex: t.accentHex,
+          textHex: t.isLight ? "#2f2114" : "#fffaf5",
+          sealSymbol: "✦",
+          defaultNames: "Kasuni & Shehan",
+          defaultDate: "20 · DECEMBER · 2027",
+          defaultTime: "09:18 AM · Ceremony",
+          defaultVenue: "Shangri-La Colombo",
+          defaultStory: t.tagline,
+          entryType: "scroll-cinematic",
+          entryLabel: "Cinema Video",
+          layoutStyle: "video-cinema",
+          cinemaThemeId: "luxury-envelope-video",
+          previewImage: t.posterUrl,
+          customVideoUrl: t.videoUrl,
+          customAudioUrl: t.audioUrl,
+          customStopAtSec: t.stopAtSec,
+          customPlaybackRate: t.playbackRate,
+          customHasKissScene: t.hasKissScene,
+          customNoKissStopAtSec: t.noKissStopAtSec,
+        }));
+        setCustomVideoTemplates(mapped);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const allTemplates = useMemo(
+    () => [...customVideoTemplates, ...INVITATION_TEMPLATES],
+    [customVideoTemplates],
+  );
+
   // Live Preview & Onboarding Setup Modals
   const [previewTpl, setPreviewTpl] = useState<InvitationTemplate | null>(null);
+  const [previewIncludeKiss, setPreviewIncludeKiss] = useState(false);
   const [setupTpl, setSetupTpl] = useState<InvitationTemplate | null>(null);
   const [setupDate, setSetupDate] = useState("2027-02-18");
   const [setupBride, setSetupBride] = useState("");
@@ -73,8 +124,11 @@ export function InvitationsClient() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return INVITATION_TEMPLATES.filter((t) => {
-      const catOk = activeCategory === "All" || t.category === activeCategory;
+    return allTemplates.filter((t) => {
+      const catOk =
+        activeCategory === "All" ||
+        t.category === activeCategory ||
+        (activeCategory === "Muslim (Nikah & Walima)" && t.category === "Nikah & Walima");
       const tierOk = tierFilter === "all" || t.tier === tierFilter;
       const textOk =
         !q ||
@@ -83,7 +137,7 @@ export function InvitationsClient() {
         t.category.toLowerCase().includes(q);
       return catOk && tierOk && textOk;
     });
-  }, [activeCategory, tierFilter, search]);
+  }, [allTemplates, activeCategory, tierFilter, search]);
 
   const hotelSuggestions = useMemo(() => {
     const q = setupLocation.trim().toLowerCase();
@@ -129,6 +183,12 @@ export function InvitationsClient() {
       videoCinema: {
         ...current.videoCinema,
         themeId: setupTpl.cinemaThemeId ?? current.videoCinema.themeId,
+        customVideoUrl: setupTpl.customVideoUrl,
+        customAudioUrl: setupTpl.customAudioUrl,
+        customStopAtSec: setupTpl.customStopAtSec,
+        customPlaybackRate: setupTpl.customPlaybackRate,
+        customHasKissScene: setupTpl.customHasKissScene,
+        customNoKissStopAtSec: setupTpl.customNoKissStopAtSec,
       },
       data: {
         ...current.data,
@@ -672,6 +732,19 @@ export function InvitationsClient() {
                     />
                     Floating Ambient Petals
                   </label>
+                  {(VIDEO_CINEMA_THEMES[cinemaConfig.themeId]?.hasKissScene ||
+                    Boolean(cinemaConfig.customHasKissScene)) && (
+                    <label className="inline-flex items-center gap-2 rounded-md border border-rose-400/35 bg-rose-500/15 px-2.5 py-1 text-rose-100">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(cinemaConfig.includeKissScene)}
+                        onChange={(e) =>
+                          setCinemaConfig({ ...cinemaConfig, includeKissScene: e.target.checked })
+                        }
+                      />
+                      Include romantic kiss scene (off by default)
+                    </label>
+                  )}
                 </div>
               </div>
             )}
@@ -746,10 +819,22 @@ export function InvitationsClient() {
                 ✕ Close
               </button>
             </div>
-            <div className="w-full max-w-[330px]">
+            <div className="w-full max-w-[330px] space-y-2.5">
+              {(previewTpl.customHasKissScene ||
+                (previewTpl.cinemaThemeId &&
+                  VIDEO_CINEMA_THEMES[previewTpl.cinemaThemeId]?.hasKissScene)) && (
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100">
+                  <input
+                    type="checkbox"
+                    checked={previewIncludeKiss}
+                    onChange={(e) => setPreviewIncludeKiss(e.target.checked)}
+                  />
+                  Include romantic kiss scene (off by default)
+                </label>
+              )}
               {previewTpl.layoutStyle === "video-cinema" ? (
                 <VideoCinemaInvitation
-                  key={`modal-cinema-${previewTpl.id}`}
+                  key={`modal-cinema-${previewTpl.id}-${previewIncludeKiss}`}
                   data={{
                     ...DEFAULT_NILAME_DATA,
                     brideName: previewTpl.defaultNames.split("&")[0]?.trim() || previewTpl.defaultNames,
@@ -759,7 +844,20 @@ export function InvitationsClient() {
                     hotelTitle: previewTpl.defaultVenue.toUpperCase(),
                     venueText: previewTpl.defaultStory,
                   }}
-                  themeId={previewTpl.cinemaThemeId ?? "ariya-pearl"}
+                  themeId={previewTpl.cinemaThemeId ?? "luxury-envelope-video"}
+                  config={
+                    previewTpl.customVideoUrl || previewIncludeKiss
+                      ? {
+                          includeKissScene: previewIncludeKiss,
+                          customVideoUrl: previewTpl.customVideoUrl,
+                          customAudioUrl: previewTpl.customAudioUrl,
+                          customStopAtSec: previewTpl.customStopAtSec,
+                          customPlaybackRate: previewTpl.customPlaybackRate,
+                          customHasKissScene: previewTpl.customHasKissScene,
+                          customNoKissStopAtSec: previewTpl.customNoKissStopAtSec,
+                        }
+                      : undefined
+                  }
                   compact
                   autoPlayMusic
                 />

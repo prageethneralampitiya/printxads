@@ -19,6 +19,7 @@ import {
 import { normalizeWhatsAppPhone } from "@/lib/events-r2";
 import { syncCachedDataToAccount, useUserAuth } from "@/lib/user-auth";
 import { uploadMediaFile } from "@/lib/storage-client";
+import type { CustomVideoTemplate } from "@/lib/custom-video-templates";
 
 type NavView = "overview" | "edit" | "guests" | "rsvp" | "tasks" | "budget";
 
@@ -38,6 +39,18 @@ export default function InvitationStudioPlatformPage() {
   const [expanded, setExpanded] = useState<SectionKey | null>("hero");
   const [previewKey, setPreviewKey] = useState(0);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [customVideos, setCustomVideos] = useState<CustomVideoTemplate[]>([]);
+  const [uploadingCustomMedia, setUploadingCustomMedia] = useState<"" | "video" | "audio">("");
+  const [showOwnMediaUpload, setShowOwnMediaUpload] = useState(false);
+
+  useEffect(() => {
+    void fetch("/api/invitations/templates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { templates?: CustomVideoTemplate[] } | null) => {
+        if (data?.templates) setCustomVideos(data.templates);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Guest form state
   const [newGuestName, setNewGuestName] = useState("");
@@ -78,6 +91,33 @@ export default function InvitationStudioPlatformPage() {
   }, {});
 
   function handleTemplateChange(tplId: string) {
+    const custom = customVideos.find((v) => v.id === tplId);
+    if (custom) {
+      setState({
+        ...state,
+        templateId: custom.id,
+        layoutStyle: "video-cinema",
+        entryType: "scroll-cinematic",
+        videoCinema: {
+          ...state.videoCinema,
+          themeId: "luxury-envelope-video",
+          customVideoUrl: custom.videoUrl,
+          customAudioUrl: custom.audioUrl,
+          customStopAtSec: custom.stopAtSec,
+          customPlaybackRate: custom.playbackRate,
+          customHasKissScene: custom.hasKissScene,
+          customNoKissStopAtSec: custom.noKissStopAtSec,
+        },
+        data: {
+          ...state.data,
+          accentColor: custom.accentHex,
+          goldColor: custom.accentHex,
+        },
+      });
+      setPreviewKey((k) => k + 1);
+      return;
+    }
+
     const tpl = PLATFORM_TEMPLATES.find((t) => t.id === tplId);
     if (!tpl) return;
     setState({
@@ -88,6 +128,12 @@ export default function InvitationStudioPlatformPage() {
       videoCinema: {
         ...state.videoCinema,
         themeId: ("cinemaThemeId" in tpl && tpl.cinemaThemeId) ? tpl.cinemaThemeId : state.videoCinema.themeId,
+        customVideoUrl: undefined,
+        customAudioUrl: undefined,
+        customStopAtSec: undefined,
+        customPlaybackRate: undefined,
+        customHasKissScene: undefined,
+        customNoKissStopAtSec: undefined,
       },
       data: {
         ...state.data,
@@ -578,6 +624,11 @@ export default function InvitationStudioPlatformPage() {
                   onChange={(e) => handleTemplateChange(e.target.value)}
                   className="mt-2 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm font-medium text-zinc-900 focus:border-[#ce2b59] focus:outline-none"
                 >
+                  {customVideos.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      ★ {v.name} (Uploaded Video)
+                    </option>
+                  ))}
                   {PLATFORM_TEMPLATES.map((t) => (
                     <option key={t.id} value={t.id}>
                       ● {t.label}
@@ -689,7 +740,143 @@ export default function InvitationStudioPlatformPage() {
                           />
                           Floating Ambient Petals
                         </label>
+                        {(VIDEO_CINEMA_THEMES[state.videoCinema.themeId]?.hasKissScene ||
+                          Boolean(state.videoCinema.customHasKissScene)) && (
+                          <label className="inline-flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50/70 px-2.5 py-1.5 font-medium text-rose-900">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(state.videoCinema.includeKissScene)}
+                              onChange={(e) => {
+                                setState({
+                                  ...state,
+                                  videoCinema: {
+                                    ...state.videoCinema,
+                                    includeKissScene: e.target.checked,
+                                  },
+                                });
+                                setPreviewKey((k) => k + 1);
+                              }}
+                            />
+                            Include romantic kiss scene (off by default)
+                          </label>
+                        )}
                       </div>
+                    </div>
+
+                    {/* Customer Custom Video & Audio Upload (Tick-to-Expand) */}
+                    <div className="space-y-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-zinc-900">
+                          <input
+                            type="checkbox"
+                            checked={showOwnMediaUpload}
+                            onChange={(e) => setShowOwnMediaUpload(e.target.checked)}
+                          />
+                          Do you want to upload your own video &amp; song?
+                        </label>
+                        {(state.videoCinema.customVideoUrl || state.videoCinema.customAudioUrl) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setState({
+                                ...state,
+                                videoCinema: {
+                                  ...state.videoCinema,
+                                  customVideoUrl: undefined,
+                                  customAudioUrl: undefined,
+                                },
+                              });
+                              setPreviewKey((k) => k + 1);
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                          >
+                            Reset to Template Default
+                          </button>
+                        )}
+                      </div>
+
+                      {showOwnMediaUpload && (
+                        <>
+                          <p className="text-[11px] text-zinc-500">
+                            Audio is automatically extracted &amp; played from your uploaded video unless you upload a separate MP3 song.
+                          </p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block font-medium text-zinc-700">
+                                Custom 9:16 Video (.mp4 / .webm)
+                              </label>
+                              <input
+                                type="file"
+                                accept="video/mp4,video/webm"
+                                disabled={Boolean(uploadingCustomMedia)}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  setUploadingCustomMedia("video");
+                                  try {
+                                    const res = await uploadMediaFile(file, "invitations");
+                                    setState({
+                                      ...state,
+                                      layoutStyle: "video-cinema",
+                                      videoCinema: {
+                                        ...state.videoCinema,
+                                        themeId: "luxury-envelope-video",
+                                        customVideoUrl: res.url,
+                                      },
+                                    });
+                                    setPreviewKey((k) => k + 1);
+                                  } finally {
+                                    setUploadingCustomMedia("");
+                                  }
+                                }}
+                                className="block w-full text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-zinc-900 file:px-2.5 py-1 file:text-[11px] file:font-semibold file:text-white"
+                              />
+                              {uploadingCustomMedia === "video" && (
+                                <p className="mt-1 text-sky-700">Uploading your video...</p>
+                              )}
+                              {state.videoCinema.customVideoUrl && (
+                                <p className="mt-1 text-emerald-700 font-medium">✓ Custom video active</p>
+                              )}
+                            </div>
+                            <div>
+                              <label className="mb-1 block font-medium text-zinc-700">
+                                Custom Background Song (.mp3)
+                              </label>
+                              <input
+                                type="file"
+                                accept="audio/mpeg"
+                                disabled={Boolean(uploadingCustomMedia)}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  setUploadingCustomMedia("audio");
+                                  try {
+                                    const res = await uploadMediaFile(file, "invitations");
+                                    setState({
+                                      ...state,
+                                      videoCinema: {
+                                        ...state.videoCinema,
+                                        customAudioUrl: res.url,
+                                        musicUrl: res.url,
+                                      },
+                                    });
+                                    setPreviewKey((k) => k + 1);
+                                  } finally {
+                                    setUploadingCustomMedia("");
+                                  }
+                                }}
+                                className="block w-full text-[11px] file:mr-2 file:rounded-md file:border-0 file:bg-zinc-700 file:px-2.5 py-1 file:text-[11px] file:font-semibold file:text-white"
+                              />
+                              {uploadingCustomMedia === "audio" && (
+                                <p className="mt-1 text-sky-700">Uploading your song...</p>
+                              )}
+                              {state.videoCinema.customAudioUrl && (
+                                <p className="mt-1 text-emerald-700 font-medium">✓ Custom song active</p>
+                              )}
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -931,16 +1118,44 @@ export default function InvitationStudioPlatformPage() {
                                 <input
                                   value={state.data.dateLabel}
                                   onChange={(e) => setState({ ...state, data: { ...state.data, dateLabel: e.target.value } })}
+                                  placeholder="20 · DECEMBER · 2027"
                                   className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
                                 />
                               </div>
                               <div>
-                                <label className="text-xs font-medium text-zinc-600">Target Date &amp; Time (ISO)</label>
+                                <label className="text-xs font-medium text-zinc-600">Countdown Target Date &amp; Time</label>
                                 <input
-                                  value={state.data.targetDateIso}
-                                  onChange={(e) => setState({ ...state, data: { ...state.data, targetDateIso: e.target.value } })}
+                                  type="datetime-local"
+                                  value={(() => {
+                                    const d = new Date(state.data.targetDateIso);
+                                    if (Number.isNaN(d.getTime())) return "2027-12-20T09:18";
+                                    const pad = (n: number) => String(n).padStart(2, "0");
+                                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                                  })()}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (!val) return;
+                                    const d = new Date(val);
+                                    if (Number.isNaN(d.getTime())) return;
+                                    const months = [
+                                      "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE",
+                                      "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
+                                    ];
+                                    const autoLabel = `${String(d.getDate()).padStart(2, "0")} · ${months[d.getMonth()]} · ${d.getFullYear()}`;
+                                    setState({
+                                      ...state,
+                                      data: {
+                                        ...state.data,
+                                        targetDateIso: d.toISOString(),
+                                        dateLabel: autoLabel,
+                                      },
+                                    });
+                                  }}
                                   className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm"
                                 />
+                                <p className="mt-1 text-[10px] text-zinc-500">
+                                  Picking a date updates both the live countdown timer and display date label automatically.
+                                </p>
                               </div>
                             </div>
                           )}
@@ -1699,6 +1914,7 @@ export default function InvitationStudioPlatformPage() {
                       config={state.videoCinema}
                       compact
                       enabledSections={enabledSections}
+                      sectionOrder={state.sections.map((s) => s.id)}
                       dressCode={state.dressCode}
                       galleryImages={state.galleryImages}
                       contacts={state.contacts}
@@ -1713,6 +1929,7 @@ export default function InvitationStudioPlatformPage() {
                       themeId={state.templateId}
                       compact
                       enabledSections={enabledSections}
+                      sectionOrder={state.sections.map((s) => s.id)}
                       dressCode={state.dressCode}
                       galleryImages={state.galleryImages}
                       contacts={state.contacts}
