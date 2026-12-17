@@ -87,6 +87,8 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
   const formRef = useRef<HTMLFormElement | null>(null);
   const idempotencyRef = useRef<string>("");
 
+  const isSandboxUi = process.env.NEXT_PUBLIC_PAYMENT_SANDBOX !== "false";
+
   const lines = liveEvent.tiers.map((t) => ({ t, q: qty[t.id] ?? 0 }));
   const count = lines.reduce((n, l) => n + l.q, 0);
   const total = lines.reduce((n, l) => n + l.q * l.t.priceMinor, 0);
@@ -505,10 +507,14 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           />
           <div>
             <span className="text-sm font-medium text-forest">
-              Card Payment (Visa / Mastercard — PayHere Sandbox)
+              {isSandboxUi
+                ? "Card Payment (Visa / Mastercard — PayHere Sandbox)"
+                : "Card Payment (Visa / Mastercard — PayHere)"}
             </span>
             <p className="text-xs text-muted">
-              Redirects to the PayHere Sandbox Payment Portal to complete your test card payment.
+              {isSandboxUi
+                ? "Redirects to the PayHere Sandbox Payment Portal to complete your test card payment."
+                : "Redirects securely to PayHere to complete your online card payment."}
             </p>
           </div>
         </label>
@@ -579,30 +585,36 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
             className="w-full justify-center"
           >
             {submitting
-              ? "Opening PayHere Sandbox..."
-              : `Pay with Card (PayHere Sandbox) · ${formatLkr(total)}`}
+              ? isSandboxUi
+                ? "Opening PayHere Sandbox..."
+                : "Redirecting to PayHere..."
+              : isSandboxUi
+                ? `Pay with Card (PayHere Sandbox) · ${formatLkr(total)}`
+                : `Pay with Card · ${formatLkr(total)}`}
           </Button>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
-            <span className="text-[11px] text-sky-800">Or simulate locally without leaving site:</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={submitting || count === 0}
-                onClick={() => void runCheckout("SUCCESS")}
-                className="rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-40"
-              >
-                Simulate Success
-              </button>
-              <button
-                type="button"
-                disabled={submitting || count === 0}
-                onClick={() => void runCheckout("FAILED")}
-                className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-              >
-                Simulate Failure
-              </button>
+          {isSandboxUi && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
+              <span className="text-[11px] text-sky-800">Or simulate locally without leaving site:</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={submitting || count === 0}
+                  onClick={() => void runCheckout("SUCCESS")}
+                  className="rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-40"
+                >
+                  Simulate Success
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || count === 0}
+                  onClick={() => void runCheckout("FAILED")}
+                  className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                >
+                  Simulate Failure
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : (
         <Button

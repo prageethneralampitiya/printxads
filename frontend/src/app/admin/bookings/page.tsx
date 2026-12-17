@@ -7,6 +7,7 @@ import {
   fetchAdminBookings,
   fetchAdminEvents,
   reconcilePayment,
+  refundPayment,
   type AdminBooking,
   type AdminEvent,
 } from "@/lib/admin-api";
@@ -114,6 +115,28 @@ function BookingsContent() {
       await load();
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : "Cancellation failed", type: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRefund(b: AdminBooking) {
+    const captured = b.payments.find((p) => p.status === "CAPTURED");
+    if (!captured) {
+      setToast({ msg: "No captured payment found to refund.", type: "error" });
+      return;
+    }
+    setBusy(true);
+    try {
+      await refundPayment(captured.id);
+      setSelected(null);
+      setToast({
+        msg: `Booking ${b.reference} refunded, reversing ledger entries posted, and tickets restored.`,
+        type: "success",
+      });
+      await load();
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : "Refund failed", type: "error" });
     } finally {
       setBusy(false);
     }
@@ -346,14 +369,27 @@ function BookingsContent() {
                 </>
               )}
               {selected.status === "CONFIRMED" && (
-                <a
-                  href={buildBookingWhatsAppUrl(selected)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700"
-                >
-                  Open WhatsApp Confirmation
-                </a>
+                <>
+                  <a
+                    href={buildBookingWhatsAppUrl(selected)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Open WhatsApp Confirmation
+                  </a>
+                  {selected.payments.some((p) => p.status === "CAPTURED") &&
+                    !selected.tickets.some((t) => t.status === "CHECKED_IN") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRefund(selected)}
+                        className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                      >
+                        {busy ? "Refunding..." : "Refund & Reverse Ledger"}
+                      </button>
+                    )}
+                </>
               )}
             </div>
           </div>

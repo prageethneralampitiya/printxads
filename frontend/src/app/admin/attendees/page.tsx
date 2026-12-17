@@ -11,6 +11,7 @@ import {
 } from "@/lib/admin-api";
 import { formatDate } from "@/lib/format";
 import { ToastBanner } from "../AdminUi";
+import { GateCameraScanner } from "./GateCameraScanner";
 
 export default function AdminAttendeesPage() {
   const [events, setEvents] = useState<AdminEvent[]>([]);
@@ -63,12 +64,11 @@ export default function AdminAttendeesPage() {
     }
   }
 
-  async function handleQrCheckIn(e: React.FormEvent) {
-    e.preventDefault();
-    if (!qrInput.trim()) return;
+  async function submitQrToken(token: string) {
+    if (!token.trim()) return;
     setScanning(true);
     try {
-      const res = await checkInByQrToken(qrInput.trim());
+      const res = await checkInByQrToken(token.trim());
       setToast({
         msg: `Admitted: ${res.buyerName} (${res.tierName}) — ${res.code}`,
         type: "success",
@@ -80,6 +80,11 @@ export default function AdminAttendeesPage() {
     } finally {
       setScanning(false);
     }
+  }
+
+  async function handleQrCheckIn(e: React.FormEvent) {
+    e.preventDefault();
+    await submitQrToken(qrInput);
   }
 
   const filtered = attendees.filter((r) => {
@@ -125,25 +130,32 @@ export default function AdminAttendeesPage() {
         onDismiss={() => setToast({ msg: "", type: "success" })}
       />
 
-      <form
-        onSubmit={(e) => void handleQrCheckIn(e)}
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3"
-      >
-        <input
-          type="text"
-          value={qrInput}
-          onChange={(e) => setQrInput(e.target.value)}
-          placeholder="Scan or paste signed QR token or Ticket Code (e.g. QR-...)"
-          className="min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs"
-        />
-        <button
-          type="submit"
-          disabled={scanning || !qrInput.trim()}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+        <form
+          onSubmit={(e) => void handleQrCheckIn(e)}
+          className="flex flex-wrap items-center gap-2"
         >
-          {scanning ? "Verifying..." : "Scan / Check In"}
-        </button>
-      </form>
+          <input
+            type="text"
+            value={qrInput}
+            onChange={(e) => setQrInput(e.target.value)}
+            placeholder="Scan or paste signed QR token or Ticket Code (e.g. QR-...)"
+            className="min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs"
+          />
+          <button
+            type="submit"
+            disabled={scanning || !qrInput.trim()}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {scanning ? "Verifying..." : "Scan / Check In"}
+          </button>
+        </form>
+
+        <GateCameraScanner
+          disabled={scanning}
+          onDetected={(token) => submitQrToken(token)}
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <input

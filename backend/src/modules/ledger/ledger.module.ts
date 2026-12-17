@@ -60,6 +60,61 @@ export class LedgerService {
       skipDuplicates: true,
     });
   }
+
+  /**
+   * Records balanced reversing double-entry journal postings for a refunded booking.
+   * Never mutates prior capture entries; posts equal-and-opposite DEBIT/CREDIT rows.
+   */
+  async postBookingRefund(
+    input: {
+      bookingId: string;
+      grossMinor: number;
+      commissionBps: number;
+      idempotencyBase: string;
+    },
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const commissionMinor = Math.round((input.grossMinor * input.commissionBps) / 10000);
+    const organizerPayableMinor = input.grossMinor - commissionMinor;
+
+    const entries: Prisma.LedgerEntryCreateManyInput[] = [
+      {
+        accountCode: "CASH_CLEARING",
+        direction: "CREDIT",
+        amountMinor: input.grossMinor,
+        currency: "LKR",
+        referenceType: "REFUND",
+        referenceId: input.bookingId,
+        idempotencyKey: `${input.idempotencyBase}:refund:cash`,
+        description: `Reversing gross capture for refunded booking ${input.bookingId}`,
+      },
+      {
+        accountCode: "PLATFORM_COMMISSION",
+        direction: "DEBIT",
+        amountMinor: commissionMinor,
+        currency: "LKR",
+        referenceType: "REFUND",
+        referenceId: input.bookingId,
+        idempotencyKey: `${input.idempotencyBase}:refund:comm`,
+        description: `Reversing Print X commission (${input.commissionBps} bps)`,
+      },
+      {
+        accountCode: "ORGANIZER_PAYABLE",
+        direction: "DEBIT",
+        amountMinor: organizerPayableMinor,
+        currency: "LKR",
+        referenceType: "REFUND",
+        referenceId: input.bookingId,
+        idempotencyKey: `${input.idempotencyBase}:refund:org`,
+        description: `Reversing organizer payable for refunded booking ${input.bookingId}`,
+      },
+    ];
+
+    await tx.ledgerEntry.createMany({
+      data: entries,
+      skipDuplicates: true,
+    });
+  }
 }
 
 @Module({

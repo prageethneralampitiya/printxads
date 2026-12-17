@@ -3,6 +3,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { lookupBooking } from "@/lib/api";
 import { formatDate, formatLkr } from "@/lib/format";
+import {
+  buildPrintableTicketPassHtml,
+  generateHighContrastQrMap,
+} from "@/lib/ticket-pass";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/Field";
 import { QrCode } from "./QrCode";
@@ -17,8 +21,27 @@ interface Props {
 export function TicketViewer({ reference, prefillEmail }: Props) {
   const [email, setEmail] = useState(prefillEmail);
   const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
   const [booking, setBooking] = useState<Booking | null>(null);
+
+  async function handleDownloadPass() {
+    if (!booking) return;
+    setDownloading(true);
+    try {
+      const qrMap = await generateHighContrastQrMap(booking.tickets);
+      const html = buildPrintableTicketPassHtml(booking, qrMap);
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `PrintX-Tickets-${booking.reference}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   async function fetchBooking(cleanEmail: string) {
     if (!cleanEmail) return;
@@ -55,7 +78,7 @@ export function TicketViewer({ reference, prefillEmail }: Props) {
 
   return (
     <div className="container-x py-10 max-w-2xl">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted mb-6">
+      <nav aria-label="Breadcrumb" className="text-sm text-muted mb-6 print:hidden">
         <Link className="hover:text-forest" href="/events">Events</Link>
         {" / "}
         <span className="text-forest">Your tickets · {reference}</span>
@@ -119,16 +142,35 @@ export function TicketViewer({ reference, prefillEmail }: Props) {
             )}
 
             {booking.tickets.length > 0 && typeof window !== "undefined" && (
-              <div className="pt-2 border-t border-line">
+              <div className="space-y-2 border-t border-line pt-3 print:hidden">
+                {booking.status === "CONFIRMED" && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="rounded bg-forest px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-forest/90"
+                    >
+                      Print / Save as PDF
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloading}
+                      onClick={() => void handleDownloadPass()}
+                      className="rounded border border-forest/30 bg-white px-4 py-2.5 text-center text-sm font-medium text-forest hover:bg-line/40 disabled:opacity-50"
+                    >
+                      {downloading ? "Preparing Pass..." : "Download Offline Ticket Pass"}
+                    </button>
+                  </div>
+                )}
                 <a
                   href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
                     `🎟️ Print X Tickets - ${booking.event.title}\nRef: ${booking.reference}\nTickets: ${booking.tickets.length}\nView/Download QR Pass: ${window.location.origin}/tickets/${booking.reference}?email=${encodeURIComponent(email)}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded bg-[#25D366] px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm hover:opacity-95 transition-opacity"
+                  className="flex items-center justify-center gap-2 rounded bg-[#25D366] px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm transition-opacity hover:opacity-95"
                 >
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.664-.698c.99.54 1.785.836 2.796.837 3.18 0 5.767-2.587 5.768-5.766.001-3.182-2.585-5.77-5.768-5.772zm3.393 8.245c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.007c.106.005.249-.04.39.299.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.087-.179.182-.077.357.101.174.45 1.054 1.157 1.683.707.629 1.303.824 1.488.916.185.092.293.078.402-.047.11-.125.462-.538.584-.723.123-.185.246-.154.412-.092.166.062 1.055.498 1.236.588.181.09.303.135.347.211.044.076.044.441-.1.846z" />
                   </svg>
                   <span>Share / Open in WhatsApp</span>
@@ -141,13 +183,13 @@ export function TicketViewer({ reference, prefillEmail }: Props) {
           {booking.tickets.length > 0 ? (
             <ul className="space-y-4" aria-label="Tickets">
               {booking.tickets.map((ticket) => (
-                <li key={ticket.code} className="border border-line bg-paper p-5 space-y-4">
+                <li key={ticket.code} className="break-inside-avoid space-y-4 border border-line bg-paper p-5">
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="font-medium text-forest">{ticket.tierName}</p>
-                      <p className="text-xs font-mono text-muted mt-0.5">{ticket.code}</p>
+                      <p className="mt-0.5 font-mono text-xs text-muted">{ticket.code}</p>
                     </div>
-                    <span className={`px-2 py-1 text-xs rounded-sm ${
+                    <span className={`rounded-sm px-2 py-1 text-xs ${
                       ticket.status === "VALID"
                         ? "bg-sage-soft text-forest"
                         : ticket.status === "CHECKED_IN"
@@ -158,11 +200,11 @@ export function TicketViewer({ reference, prefillEmail }: Props) {
                     </span>
                   </div>
 
-                  {ticket.status === "VALID" && (
+                  {booking.status === "CONFIRMED" && ticket.status === "VALID" && Boolean(ticket.qrToken) && (
                     <div className="flex flex-col items-center gap-3 py-2">
-                      <QrCode value={ticket.qrToken || ticket.code} size={200} />
-                      <p className="text-xs text-muted text-center">
-                        Screenshot or show this QR at the venue gate
+                      <QrCode value={ticket.qrToken} size={200} />
+                      <p className="text-center text-xs text-muted">
+                        Screenshot, print, or show this QR at the venue gate
                       </p>
                     </div>
                   )}
@@ -181,7 +223,7 @@ export function TicketViewer({ reference, prefillEmail }: Props) {
 
           <button
             onClick={() => setBooking(null)}
-            className="text-sm text-muted hover:text-forest underline"
+            className="text-sm text-muted underline hover:text-forest print:hidden"
           >
             Look up a different booking
           </button>

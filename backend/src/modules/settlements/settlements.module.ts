@@ -58,29 +58,78 @@ export class SettlementsService {
       throw new BadRequestException("No confirmed bookings found for this event.");
     }
 
-    const [grossAgg, commAgg, orgAgg] = await Promise.all([
-      this.prisma.ledgerEntry.aggregate({
-        _sum: { amountMinor: true },
-        where: { referenceType: "BOOKING", accountCode: "CASH_CLEARING", direction: "DEBIT",
-          referenceId: { in: bookingIds } },
-      }),
-      this.prisma.ledgerEntry.aggregate({
-        _sum: { amountMinor: true },
-        where: { referenceType: "BOOKING", accountCode: "PLATFORM_COMMISSION", direction: "CREDIT",
-          referenceId: { in: bookingIds } },
-      }),
-      this.prisma.ledgerEntry.aggregate({
-        _sum: { amountMinor: true },
-        where: { referenceType: "BOOKING", accountCode: "ORGANIZER_PAYABLE", direction: "CREDIT",
-          referenceId: { in: bookingIds } },
-      }),
-    ]);
+    const [grossAgg, commAgg, orgAgg, refundGrossAgg, refundCommAgg, refundOrgAgg] =
+      await Promise.all([
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "BOOKING",
+            accountCode: "CASH_CLEARING",
+            direction: "DEBIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "BOOKING",
+            accountCode: "PLATFORM_COMMISSION",
+            direction: "CREDIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "BOOKING",
+            accountCode: "ORGANIZER_PAYABLE",
+            direction: "CREDIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "REFUND",
+            accountCode: "CASH_CLEARING",
+            direction: "CREDIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "REFUND",
+            accountCode: "PLATFORM_COMMISSION",
+            direction: "DEBIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+        this.prisma.ledgerEntry.aggregate({
+          _sum: { amountMinor: true },
+          where: {
+            referenceType: "REFUND",
+            accountCode: "ORGANIZER_PAYABLE",
+            direction: "DEBIT",
+            referenceId: { in: bookingIds },
+          },
+        }),
+      ]);
 
     const grossMinor = grossAgg._sum.amountMinor ?? 0;
-    const commissionMinor = commAgg._sum.amountMinor ?? 0;
-    const netPayableMinor = orgAgg._sum.amountMinor ?? 0;
+    const refundsMinor = refundGrossAgg._sum.amountMinor ?? 0;
+    const commissionMinor = Math.max(
+      0,
+      (commAgg._sum.amountMinor ?? 0) - (refundCommAgg._sum.amountMinor ?? 0),
+    );
+    const netPayableMinor = Math.max(
+      0,
+      (orgAgg._sum.amountMinor ?? 0) - (refundOrgAgg._sum.amountMinor ?? 0),
+    );
 
-    if (grossMinor === 0) throw new BadRequestException("No confirmed revenue found for this event.");
+    if (grossMinor - refundsMinor <= 0) {
+      throw new BadRequestException("No net confirmed revenue found for this event.");
+    }
 
     // Remove any stale DRAFT settlement before creating a fresh one
     await this.prisma.settlement.deleteMany({ where: { eventId: dto.eventId, status: "DRAFT" } });
@@ -90,7 +139,7 @@ export class SettlementsService {
         organizerId: dto.organizerId,
         eventId: dto.eventId,
         grossMinor,
-        refundsMinor: 0,
+        refundsMinor,
         commissionMinor,
         feesMinor: 0,
         netPayableMinor,
@@ -152,7 +201,7 @@ export class SettlementsService {
 
   private async getEventBookingIds(eventId: string): Promise<string[]> {
     const bookings = await this.prisma.ticketBooking.findMany({
-      where: { eventId, status: "CONFIRMED" },
+      where: { eventId, status: { in: ["CONFIRMED", "REFUNDED"] } },
       select: { id: true },
     });
     return bookings.map((b) => b.id);

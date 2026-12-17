@@ -8,7 +8,14 @@ import { Reflector } from "@nestjs/core";
 import { RolesGuard, StaffAuthGuard } from "./common/auth.guard";
 import { hashToken } from "./common/crypto.util";
 import { EventsService } from "./modules/events/events.module";
+import { LedgerService } from "./modules/ledger/ledger.module";
+import {
+  normalizePhoneForDelivery,
+  NotificationsService,
+  OutboxProcessorService,
+} from "./modules/notifications/notifications.module";
 import { PaymentsService } from "./modules/payments/payments.module";
+import { SettlementsService } from "./modules/settlements/settlements.module";
 import {
   BookingLookupService,
   HoldReleaseService,
@@ -54,6 +61,9 @@ function createIsolatedPrisma() {
   const bookings = new Map<string, any>();
   const tickets = new Map<string, any>();
   const payments = new Map<string, any>();
+  const ledgerEntries = new Map<string, any>();
+  const settlements = new Map<string, any>();
+  const outboxMessages = new Map<string, any>();
 
   const hydrateEvent = (ev: any) => ({
     ...ev,
@@ -229,7 +239,8 @@ function createIsolatedPrisma() {
         Array.from(bookings.values())
           .filter((b) => {
             if (where?.eventId && b.eventId !== where.eventId) return false;
-            if (where?.status && b.status !== where.status) return false;
+            if (typeof where?.status === "string" && b.status !== where.status) return false;
+            if (where?.status?.in && !where.status.in.includes(b.status)) return false;
             return true;
           })
           .map(hydrateBooking),
@@ -353,6 +364,86 @@ function createIsolatedPrisma() {
         return p;
       },
     },
+    ledgerEntry: {
+      createMany: async ({ data }: any) => {
+        for (const row of data) {
+          if (!ledgerEntries.has(row.idempotencyKey)) {
+            ledgerEntries.set(row.idempotencyKey, { id: nextId("led"), createdAt: new Date(), ...row });
+          }
+        }
+      },
+      aggregate: async ({ where }: any) => {
+        const sum = Array.from(ledgerEntries.values())
+          .filter(
+            (e) =>
+              e.referenceType === where.referenceType &&
+              e.accountCode === where.accountCode &&
+              e.direction === where.direction &&
+              (!where.referenceId?.in || where.referenceId.in.includes(e.referenceId)),
+          )
+          .reduce((acc, e) => acc + e.amountMinor, 0);
+        return { _sum: { amountMinor: sum } };
+      },
+    },
+    settlement: {
+      findFirst: async ({ where }: any) =>
+        Array.from(settlements.values()).find(
+          (s) =>
+            s.eventId === where.eventId &&
+            (!where.status?.not || s.status !== where.status.not),
+        ) ?? null,
+      findUnique: async ({ where }: any) => settlements.get(where.id) ?? null,
+      deleteMany: async ({ where }: any) => {
+        for (const [id, s] of settlements.entries()) {
+          if (s.eventId === where.eventId && s.status === where.status) {
+            settlements.delete(id);
+          }
+        }
+      },
+      create: async ({ data }: any) => {
+        const id = nextId("settle");
+        const s = { id, createdAt: new Date(), ...data };
+        settlements.set(id, s);
+        return s;
+      },
+      update: async ({ where, data }: any) => {
+        const s = settlements.get(where.id);
+        Object.assign(s, data);
+        return s;
+      },
+    },
+    outboxMessage: {
+      create: async ({ data }: any) => {
+        const id = nextId("outbox");
+        const msg = {
+          id,
+          status: "PENDING",
+          attempts: 0,
+          nextRetryAt: new Date(0),
+          createdAt: new Date(),
+          ...data,
+        };
+        outboxMessages.set(id, msg);
+        return msg;
+      },
+      findMany: async ({ where }: any) =>
+        Array.from(outboxMessages.values()).filter((m) => {
+          if (where?.status === "DEAD_LETTER") return m.status === "DEAD_LETTER";
+          if (where?.status?.in && !where.status.in.includes(m.status)) return false;
+          if (where?.attempts?.lt !== undefined && !(m.attempts < where.attempts.lt)) return false;
+          if (where?.nextRetryAt?.lte && !(m.nextRetryAt <= where.nextRetryAt.lte)) return false;
+          return true;
+        }),
+      update: async ({ where, data }: any) => {
+        const m = outboxMessages.get(where.id);
+        if (data.attempts?.increment) {
+          m.attempts += data.attempts.increment;
+        }
+        if (data.status) m.status = data.status;
+        if (data.nextRetryAt) m.nextRetryAt = data.nextRetryAt;
+        return m;
+      },
+    },
   };
 
   return prisma;
@@ -360,23 +451,25 @@ function createIsolatedPrisma() {
 
 describe("Events & Ticketing PostgreSQL Integration", () => {
   const auditMock = { record: jest.fn().mockResolvedValue(undefined) };
-  const ledgerMock = { postBookingCapture: jest.fn().mockResolvedValue(undefined) };
   const notificationsMock = { enqueue: jest.fn().mockResolvedValue(undefined) };
 
   let prisma: ReturnType<typeof createIsolatedPrisma>;
+  let ledgerService: LedgerService;
   let eventsService: EventsService;
   let ticketingService: TicketingService;
   let holdReleaseService: HoldReleaseService;
   let bookingLookupService: BookingLookupService;
   let paymentsService: PaymentsService;
+  let settlementsService: SettlementsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     prisma = createIsolatedPrisma();
+    ledgerService = new LedgerService(prisma);
     eventsService = new EventsService(prisma, auditMock as any);
     ticketingService = new TicketingService(
       prisma,
-      ledgerMock as any,
+      ledgerService,
       notificationsMock as any,
       auditMock as any,
     );
@@ -384,10 +477,11 @@ describe("Events & Ticketing PostgreSQL Integration", () => {
     bookingLookupService = new BookingLookupService(prisma);
     paymentsService = new PaymentsService(
       prisma,
-      ledgerMock as any,
+      ledgerService,
       auditMock as any,
       notificationsMock as any,
     );
+    settlementsService = new SettlementsService(prisma, auditMock as any);
   });
 
   test("public event listing hides unpublished events and blocks direct slug access", async () => {
@@ -621,5 +715,167 @@ describe("Events & Ticketing PostgreSQL Integration", () => {
     const cancelRes = await ticketingService.cancelBooking(bk.bookingId, "staff_mgr", "EVENT_MANAGER");
     expect(cancelRes.cancelled).toBe(true);
     expect((await prisma.ticketTier.findUnique({ where: { id: tierId } })).available).toBe(5);
+  });
+
+  test("captured payment refund posts reversing double-entry ledger, restores tickets, and deducts from organizer settlement", async () => {
+    const ev = await eventsService.create(
+      {
+        title: "Symphony Gala",
+        slug: "symphony-gala",
+        organizerId: "org_1", // 500 bps (5%) commission
+        startsAt: "2026-12-27T19:00:00.000Z",
+        venue: "BMICH",
+        city: "Colombo",
+        summary: "Orchestra concert",
+        isPublished: true,
+        tiers: [{ code: "VIP", name: "VIP", priceMinor: 400000, capacity: 10, perOrderMax: 5 }],
+      },
+      "staff_mgr",
+      "EVENT_MANAGER",
+    );
+    const tierId = ev.tiers[0]!.id;
+
+    // Two buyers each book 1 VIP ticket (400,000 minor = LKR 4,000 each)
+    await ticketingService.checkout(
+      {
+        eventId: ev.id,
+        items: [{ tierId, quantity: 1 }],
+        buyerName: "Buyer One",
+        buyerEmail: "one@example.com",
+        buyerWhatsapp: "0771111111",
+        paymentMethod: "BANK_TRANSFER",
+        receiptUrl: "https://media.printxads.lk/receipts/s1.jpg",
+      },
+      "idem-ref-1",
+    );
+    await ticketingService.checkout(
+      {
+        eventId: ev.id,
+        items: [{ tierId, quantity: 1 }],
+        buyerName: "Buyer Two",
+        buyerEmail: "two@example.com",
+        buyerWhatsapp: "0772222222",
+        paymentMethod: "BANK_TRANSFER",
+        receiptUrl: "https://media.printxads.lk/receipts/s2.jpg",
+      },
+      "idem-ref-2",
+    );
+    expect((await prisma.ticketTier.findUnique({ where: { id: tierId } })).available).toBe(8);
+
+    const bookingsList = await ticketingService.listBookings({ eventId: ev.id });
+    const pay1 = bookingsList[0]!.payments[0]!;
+    const pay2 = bookingsList[1]!.payments[0]!;
+
+    // Capture both payments (total gross = 800,000 minor)
+    await paymentsService.approveBankTransfer(pay1.id, "staff_mgr", "FINANCE_STAFF");
+    await paymentsService.approveBankTransfer(pay2.id, "staff_mgr", "FINANCE_STAFF");
+
+    // Refund Buyer One's captured payment (400,000 minor)
+    const refundRes = await paymentsService.refundPayment(pay1.id, "staff_mgr", "FINANCE_STAFF");
+    expect(refundRes.refunded).toBe(true);
+    expect(refundRes.status).toBe("REFUNDED");
+
+    // Inventory restored by 1 (8 -> 9) and refunded ticket QR disabled
+    expect((await prisma.ticketTier.findUnique({ where: { id: tierId } })).available).toBe(9);
+    const lookupRefunded = await bookingLookupService.lookup(refundRes.reference, "one@example.com");
+    expect(lookupRefunded.status).toBe("REFUNDED");
+    expect(lookupRefunded.tickets[0]!.qrToken).toBe("");
+
+    // Calculate settlement: gross 800,000 - refunds 400,000 = net gross 400,000 -> 5% comm (20,000), 95% net payable (380,000)
+    const settlement = await settlementsService.createForEvent(
+      { eventId: ev.id, organizerId: "org_1" },
+      "staff_mgr",
+      "FINANCE_STAFF",
+    );
+    expect(settlement.grossMinor).toBe(800000);
+    expect(settlement.refundsMinor).toBe(400000);
+    expect(settlement.commissionMinor).toBe(20000);
+    expect(settlement.netPayableMinor).toBe(380000);
+
+    // Once settlement is APPROVED, further refunds on that event are blocked
+    await settlementsService.approve(settlement.id, "staff_mgr", "FINANCE_STAFF");
+    await expect(
+      paymentsService.refundPayment(pay2.id, "staff_mgr", "FINANCE_STAFF"),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  test("transactional WhatsApp/SMS outbox normalizes Sri Lanka numbers, embeds buyerEmail in QR URL, and dead-letters after 5 failures", async () => {
+    expect(normalizePhoneForDelivery("077 123 4567")).toEqual({
+      e164: "+94771234567",
+      digits: "94771234567",
+    });
+    expect(normalizePhoneForDelivery("+94719876543")).toEqual({
+      e164: "+94719876543",
+      digits: "94719876543",
+    });
+
+    const realNotifications = new NotificationsService(prisma);
+    const outboxProcessor = new OutboxProcessorService(prisma);
+
+    const rendered = outboxProcessor.renderSmsTemplate(
+      "TICKETS_ISSUED",
+      { reference: "TKT-WA-1", ticketCount: 2, buyerEmail: "nimal@example.com" },
+      "https://printxads.lk",
+    );
+    expect(rendered).toContain("https://printxads.lk/tickets/TKT-WA-1?email=nimal%40example.com");
+
+    await realNotifications.enqueue({
+      channel: "WHATSAPP",
+      recipient: "0771234567",
+      template: "TICKETS_ISSUED",
+      payload: { reference: "TKT-WA-1", ticketCount: 2, buyerEmail: "nimal@example.com" },
+    });
+
+    const prevUserId = process.env.NOTIFYLK_USER_ID;
+    const prevApiKey = process.env.NOTIFYLK_API_KEY;
+    const originalFetch = global.fetch;
+
+    try {
+      process.env.NOTIFYLK_USER_ID = "nlk_user";
+      process.env.NOTIFYLK_API_KEY = "nlk_key";
+
+      // Simulate 5 consecutive provider failures -> must transition to DEAD_LETTER
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        text: async () => "Bad Gateway",
+      }) as unknown as typeof fetch;
+
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        for (const m of (prisma as any)._state ? [] : []) void m;
+        const pending = await prisma.outboxMessage.findMany({
+          where: { status: { in: ["PENDING", "FAILED"] } },
+        });
+        for (const msg of pending) msg.nextRetryAt = new Date(0);
+        await outboxProcessor.runOnce();
+      }
+
+      const deadLetters = await outboxProcessor.listDeadLetters();
+      expect(deadLetters).toHaveLength(1);
+      expect(deadLetters[0]!.status).toBe("DEAD_LETTER");
+      expect(deadLetters[0]!.attempts).toBe(5);
+
+      // Enqueue a second message and verify successful Notify.lk delivery with 94771234567
+      let sentPayload: any = null;
+      global.fetch = jest.fn(async (_url: any, init: any) => {
+        sentPayload = JSON.parse(init.body);
+        return { ok: true, status: 200, text: async () => "OK" };
+      }) as unknown as typeof fetch;
+
+      await realNotifications.enqueue({
+        channel: "WHATSAPP",
+        recipient: "0771234567",
+        template: "TICKETS_ISSUED",
+        payload: { reference: "TKT-WA-2", ticketCount: 1, buyerEmail: "nimal@example.com" },
+      });
+      const res = await outboxProcessor.runOnce();
+      expect(res.processed).toBe(1);
+      expect(sentPayload.to).toBe("94771234567");
+      expect(sentPayload.message).toContain("TKT-WA-2?email=nimal%40example.com");
+    } finally {
+      process.env.NOTIFYLK_USER_ID = prevUserId;
+      process.env.NOTIFYLK_API_KEY = prevApiKey;
+      global.fetch = originalFetch;
+    }
   });
 });
