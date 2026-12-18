@@ -116,19 +116,19 @@ export function HomeSections() {
   return (
     <>
       {/* Four Core Platforms Showcase */}
-      <section className="container-x py-20 md:pt-32 md:pb-28" aria-labelledby="services-h">
+      <section className="container-x py-14 sm:py-20 md:pt-32 md:pb-28" aria-labelledby="services-h">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col items-start">
-            <p className="inline-flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.22em] text-[#a799ff]">
-              <span className="h-2 w-2 rounded-full bg-[#5b46f6] shadow-[0_0_10px_#5b46f6]" />
-              {ecosystemEyebrow}
+            <p className="inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#a799ff] sm:text-xs sm:tracking-[0.22em]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#5b46f6] shadow-[0_0_10px_#5b46f6] sm:h-2 sm:w-2" />
+              <span>{ecosystemEyebrow}</span>
             </p>
             <h2
               id="services-h"
-              className="relative mt-2 inline-block font-display text-3xl font-bold tracking-tight text-white md:text-4xl"
+              className="relative mt-9 inline-block max-w-full font-display text-[26px] font-extrabold leading-[1.15] tracking-tight text-white sm:mt-8 sm:text-3xl md:mt-2 md:text-4xl"
             >
               <span>{ecosystemHeading}</span>
-              {/* 3D Designer sitting perched on top of the end letters ("nces.") with legs dangling in front — hidden on mobile */}
+              {/* 3D Designer sitting perched on top of the end letters ("nces.") — scaled cleanly on mobile & desktop */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/sitting-man-3d.png"
@@ -137,14 +137,14 @@ export function HomeSections() {
                 loading="lazy"
                 decoding="async"
                 draggable={false}
-                className="pointer-events-none absolute -top-[82px] right-1 z-20 hidden h-[142px] w-auto select-none drop-shadow-[0_12px_18px_rgba(0,0,0,0.65)] md:block lg:-top-[92px] lg:right-2 lg:h-[160px]"
+                className="pointer-events-none absolute -top-[48px] right-1 z-20 h-[86px] w-auto select-none drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)] sm:-top-[64px] sm:h-[112px] md:-top-[82px] md:right-1 md:h-[142px] lg:-top-[92px] lg:right-2 lg:h-[160px]"
               />
             </h2>
           </div>
         </div>
 
         <div
-          className={`mt-8 grid grid-cols-1 gap-5 sm:mt-10 sm:grid-cols-2 md:grid-cols-3 ${
+          className={`mt-6 grid grid-cols-1 gap-4 sm:mt-10 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 ${
             config.ecosystemCards.length >= 5 ? "lg:grid-cols-5 lg:gap-4" : "sm:gap-6 lg:grid-cols-4"
           }`}
         >
@@ -171,35 +171,51 @@ export function HomeSections() {
             <Reveal
               key={s.id}
               delay={i * 70}
-              className="glass-panel glow-card group flex w-full flex-col overflow-hidden rounded-2xl"
+              className="glass-panel glow-card group flex w-full flex-col overflow-hidden rounded-2xl border-white/12 bg-[#161522]/90"
             >
               <div className="relative overflow-hidden">
                 <Placeholder
                   src={s.img}
                   label={s.title}
-                  className="aspect-[16/10] w-full border-0 border-b border-white/10 transition-transform duration-500 group-hover:scale-105"
+                  className="aspect-[16/8.5] w-full border-0 border-b border-white/10 transition-transform duration-500 group-hover:scale-105 sm:aspect-[16/10]"
                 />
+                {/* Soft bottom blend + floating category pill on the image for clean, modern visual hierarchy */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16"
+                  style={{
+                    background: "linear-gradient(to top, rgba(22, 21, 34, 0.92) 0%, transparent 100%)",
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-[#0e0d18]/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-white/90 backdrop-blur-md">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: s.dot }} />
+                  <span className="truncate">{s.tag}</span>
+                </span>
                 <span
                   className="pointer-events-none absolute -bottom-10 -right-10 h-28 w-28 rounded-full blur-2xl transition-opacity duration-500 opacity-40 group-hover:opacity-80"
                   style={{ backgroundColor: s.glow }}
                   aria-hidden="true"
                 />
               </div>
-              <div className={`flex flex-1 flex-col p-5 ${config.ecosystemCards.length >= 5 ? "lg:p-4 xl:p-5" : "lg:p-6"}`}>
-                <p className="inline-flex items-start gap-2 font-mono text-[11px] font-semibold uppercase leading-snug tracking-[0.16em] text-white/75">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: s.dot }} />
-                  <span>{s.tag}</span>
+              <div className={`flex flex-1 flex-col p-4 sm:p-5 ${config.ecosystemCards.length >= 5 ? "lg:p-4 xl:p-5" : "lg:p-6"}`}>
+                <h3 className="font-display text-base font-bold leading-snug text-white sm:text-lg lg:text-xl">
+                  {s.title}
+                </h3>
+                {s.subtitle?.trim() && (
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-white/65 sm:text-xs">
+                    {s.subtitle}
+                  </p>
+                )}
+                <p className="mt-2 line-clamp-3 flex-1 text-[11.5px] leading-relaxed text-white/70 sm:mt-2.5 sm:text-xs sm:line-clamp-4">
+                  {s.text}
                 </p>
-                <h3 className="mt-2 font-display text-lg font-bold text-white sm:text-xl">{s.title}</h3>
-                {s.subtitle?.trim() && <p className="mt-1 text-xs text-white/60">{s.subtitle}</p>}
-                <p className="mt-2.5 flex-1 text-xs leading-relaxed text-white/75 sm:text-[13px]">{s.text}</p>
                 {s.cta?.trim() && (
                   <Link
                     href={s.href}
-                    className="mt-4 inline-flex items-center gap-1.5 self-start text-xs font-semibold uppercase tracking-wider text-[#a799ff] transition-colors group-hover:text-white"
+                    className="mt-3.5 inline-flex items-center gap-1.5 self-start rounded-full border border-[#a799ff]/25 bg-[#5b46f6]/15 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#c4b5fd] transition-colors group-hover:border-[#a799ff]/55 group-hover:bg-[#5b46f6] group-hover:text-white"
                   >
                     <span>{s.cta}</span>
-                    <span className="transition-transform group-hover:translate-x-1">→</span>
+                    <span className="transition-transform group-hover:translate-x-0.5">→</span>
                   </Link>
                 )}
               </div>
