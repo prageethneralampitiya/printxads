@@ -10,15 +10,22 @@ export function isR2Configured(): boolean {
   );
 }
 
+let cachedR2Client: S3Client | null = null;
+const jsonReadCache = new Map<string, { value: unknown; expiresAt: number }>();
+const JSON_CACHE_TTL_MS = 60_000; // 60s server-side cache; invalidated on write/delete
+
 export function getR2Client(): S3Client {
-  return new S3Client({
-    region: "auto",
-    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-    },
-  });
+  if (!cachedR2Client) {
+    cachedR2Client = new S3Client({
+      region: "auto",
+      endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      credentials: {
+        accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+      },
+    });
+  }
+  return cachedR2Client;
 }
 
 export async function uploadToR2(
@@ -36,12 +43,17 @@ export async function uploadToR2(
       CacheControl: contentType === "application/json" ? "no-cache" : "public, max-age=31536000, immutable",
     }),
   );
+  jsonReadCache.delete(key);
   const base = process.env.R2_PUBLIC_URL!.replace(/\/+$/, "");
   return `${base}/${key}`;
 }
 
 export async function getJsonFromR2<T>(key: string): Promise<T | null> {
   if (!isR2Configured()) return null;
+  const cached = jsonReadCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value as T | null;
+  }
   try {
     const client = getR2Client();
     const res = await client.send(
@@ -49,11 +61,14 @@ export async function getJsonFromR2<T>(key: string): Promise<T | null> {
         Bucket: process.env.R2_BUCKET_NAME!,
         Key: key,
       }),
+      { abortSignal: AbortSignal.timeout(2500) },
     );
     const text = await res.Body?.transformToString();
-    return text ? (JSON.parse(text) as T) : null;
+    const parsed = text ? (JSON.parse(text) as T) : null;
+    jsonReadCache.set(key, { value: parsed, expiresAt: Date.now() + JSON_CACHE_TTL_MS });
+    return parsed;
   } catch {
-    return null;
+    return cached ? (cached.value as T | null) : null;
   }
 }
 
@@ -66,6 +81,7 @@ export async function deleteFromR2(key: string): Promise<void> {
       Key: key,
     }),
   );
+  jsonReadCache.delete(key);
 }
 
 export function extractR2Key(url: string): string | null {

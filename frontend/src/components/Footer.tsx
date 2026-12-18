@@ -16,6 +16,7 @@ export function Footer() {
   const cards = isHome ? (testimonials ?? []) : [];
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const floatPosRef = useRef(0);
   const pausedRef = useRef(false);
   const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
     active: false,
@@ -28,20 +29,26 @@ export function Footer() {
     const el = scrollerRef.current;
     if (!el || cards.length === 0) return;
 
+    floatPosRef.current = el.scrollLeft;
     let rafId = 0;
     let lastTs = performance.now();
-    const speedPxPerSec = 38;
+    const speedPxPerSec = 42;
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
       if (!pausedRef.current && !dragStateRef.current.active) {
-        el.scrollLeft += speedPxPerSec * dt;
         const half = el.scrollWidth / 2;
-        if (half > 0 && el.scrollLeft >= half) {
-          el.scrollLeft -= half;
+        if (half > 0) {
+          floatPosRef.current += speedPxPerSec * dt;
+          if (floatPosRef.current >= half) {
+            floatPosRef.current -= half;
+          }
+          el.scrollLeft = floatPosRef.current;
         }
+      } else {
+        floatPosRef.current = el.scrollLeft;
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -73,6 +80,7 @@ export function Footer() {
       else if (next >= half) next -= half;
     }
     el.scrollLeft = next;
+    floatPosRef.current = next;
   }
 
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
@@ -121,7 +129,7 @@ export function Footer() {
             }`}
           >
             <div className="flex w-max gap-6 px-4">
-              {[...cards, ...cards].map((card, idx) => (
+              {[...cards, ...cards, ...cards, ...cards].map((card, idx) => (
                 <div key={`${card.id}-${idx}`} className="w-[270px] shrink-0 pt-10">
                   <article className="relative flex h-full flex-col items-center justify-between rounded-3xl border border-white/12 bg-[#16161c] px-5 pb-5 pt-14 text-center shadow-[0_14px_34px_rgba(0,0,0,0.4)] transition-colors hover:border-[#5b46f6]/50">
                     {/* Floating Circular Image */}

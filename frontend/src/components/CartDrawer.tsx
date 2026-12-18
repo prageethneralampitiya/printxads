@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { CardPaymentNoticeModal } from "@/components/CardPaymentNoticeModal";
 import { createPrintOrder } from "@/lib/api";
 import { clearCart, removeFromCart, saveLocalOrder, useCart } from "@/lib/cart";
 import { notifyPaymentReceipt, notifyPrintOrderStatus } from "@/lib/email-client";
@@ -13,7 +14,8 @@ const DELIVERY_FEE_MINOR = 45000; // LKR 450.00
 export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { items, subtotalMinor } = useCart();
   const [deliveryMethod, setDeliveryMethod] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
-  const [paymentMethod, setPaymentMethod] = useState<"CARD" | "BANK_TRANSFER" | "CASH">("CARD");
+  const [paymentMethod, setPaymentMethod] = useState<"CARD" | "BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
+  const [cardNoticeOpen, setCardNoticeOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -31,6 +33,10 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
   async function handleCheckout(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (items.length === 0) return;
+    if (paymentMethod === "CARD") {
+      setCardNoticeOpen(true);
+      return;
+    }
 
     const form = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const parsed = guestSchema.safeParse(form);
@@ -288,11 +294,17 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                       <button
                         key={val}
                         type="button"
-                        onClick={() => setPaymentMethod(val)}
+                        onClick={() => {
+                          if (val === "CARD") {
+                            setCardNoticeOpen(true);
+                            return;
+                          }
+                          setPaymentMethod(val);
+                        }}
                         className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition ${
                           paymentMethod === val
                             ? "border-[#5b46f6] bg-[#5b46f6]/20 text-white"
-                            : "border-white/15 bg-white/5 text-white/70"
+                            : "border-white/15 bg-white/5 text-white/70 hover:border-white/30"
                         }`}
                       >
                         {lbl}
@@ -361,6 +373,11 @@ export function CartDrawer({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
         )}
       </div>
+      <CardPaymentNoticeModal
+        open={cardNoticeOpen}
+        onClose={() => setCardNoticeOpen(false)}
+        onSwitchToBankTransfer={() => setPaymentMethod("BANK_TRANSFER")}
+      />
     </div>
   );
 }

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Custom Wedding & Party E-Invitations · PRINT X ADS.LK",
     description:
-      "35+ luxury Sri Lankan wedding & event e-invitation templates with unlimited personalized guest links and live RSVP.",
+      "Cinematic 9:16 video & interactive Sri Lankan wedding and event e-invitation templates with unlimited personalized guest links and live RSVP.",
     url: "/invitations",
   },
 };

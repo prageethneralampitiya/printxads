@@ -6,7 +6,9 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
+import { CursorGlow } from "@/components/CursorGlow";
 import { Header } from "@/components/Header";
+import { SnowfallEffect } from "@/components/SnowfallEffect";
 import { Footer } from "@/components/Footer";
 import { HomeConfigProvider } from "@/components/HomeConfigProvider";
 import type { HomeSiteConfig } from "@/lib/home-config";
@@ -117,7 +119,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const initialHomeConfig = await getJsonFromR2<Partial<HomeSiteConfig>>("config/home.json");
   return (
     <html lang="en">
-      <body className="min-h-screen flex flex-col">
+      <body className="min-h-screen flex flex-col" suppressHydrationWarning>
         <script
           type="application/ld+json"
           nonce={nonce}
@@ -128,6 +130,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <HomeConfigProvider initialRemoteConfig={initialHomeConfig}>
+          <CursorGlow />
+          <SnowfallEffect />
           <Header />
           <main id="main" className="flex-1">{children}</main>
           <Footer />

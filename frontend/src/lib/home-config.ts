@@ -88,6 +88,7 @@ export interface ShopInfoConfig {
 }
 
 export interface HomeSiteConfig {
+  snowEffectEnabled: boolean;
   heroIntervalMs: number;
   heroEyebrow: string;
   heroSlides: HeroSlideConfig[];
@@ -111,6 +112,7 @@ export interface HomeSiteConfig {
 }
 
 export const DEFAULT_HOME_CONFIG: HomeSiteConfig = {
+  snowEffectEnabled: true,
   heroIntervalMs: 2600,
   heroEyebrow: "PRINT X ADS.LK · Creative Printing & Digital Solutions",
   heroSlides: [
@@ -411,6 +413,10 @@ export function mergeHomeConfig(parsed: Partial<HomeSiteConfig> | null | undefin
   return {
     ...DEFAULT_HOME_CONFIG,
     ...parsed,
+    snowEffectEnabled:
+      typeof parsed.snowEffectEnabled === "boolean"
+        ? parsed.snowEffectEnabled
+        : DEFAULT_HOME_CONFIG.snowEffectEnabled,
     heroSlides: parsed.heroSlides?.length ? parsed.heroSlides : DEFAULT_HOME_CONFIG.heroSlides,
     circularSlides: parsed.circularSlides?.length ? parsed.circularSlides : DEFAULT_HOME_CONFIG.circularSlides,
     ecosystemCards: parsed.ecosystemCards?.length ? parsed.ecosystemCards : DEFAULT_HOME_CONFIG.ecosystemCards,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { DiscountTier, Option } from "@/data/products";
+import { PRINT_CATEGORIES, type DiscountTier, type Option } from "@/data/products";
 import type { CustomProduct } from "@/lib/products-store";
 import { recallTrashedImage, trashPreviousImage, uploadMediaFile } from "@/lib/storage-client";
 import { Button } from "@/components/Button";
@@ -39,7 +39,7 @@ function emptyDraft(): CustomProduct {
   return {
     slug: "",
     name: "",
-    category: "Business",
+    category: "Banner & Sticker Printing",
     summary: "",
     baseUnitMinor: 2500,
     minQty: 1,
@@ -385,10 +385,11 @@ export function ProductEditorModal({
                 }
                 className="mt-2 block w-full rounded-sm border border-line bg-ivory px-3 py-2 text-sm text-ink"
               >
-                <option value="Business">Business</option>
-                <option value="Marketing">Marketing</option>
-                <option value="Large format">Large format</option>
-                <option value="Stationery">Stationery</option>
+                {PRINT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
               </select>
             </div>
             <TextField

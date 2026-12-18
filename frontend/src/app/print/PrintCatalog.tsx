@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import type { Product } from "@/data/products";
+import { PRINT_CATEGORIES, type Product } from "@/data/products";
 import { useCustomProducts } from "@/lib/products-store";
 import { UI_COPY, useLang } from "@/lib/i18n";
 import { Placeholder } from "@/components/Placeholder";
@@ -16,22 +16,35 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
-  const categories = useMemo(
-    () => ["All", ...new Set(products.map((p) => p.category))],
-    [products],
-  );
+  // Support deep-linking from homepage categories (e.g. /print?category=Banner+%26+Sticker+Printing)
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("category");
+    if (param && (PRINT_CATEGORIES as readonly string[]).includes(param)) {
+      setActiveCategory(param);
+    }
+  }, []);
+
+  const categories = useMemo(() => {
+    const extras = products
+      .map((p) => p.category)
+      .filter((c) => !(PRINT_CATEGORIES as readonly string[]).includes(c));
+    return ["All", ...PRINT_CATEGORIES, ...new Set(extras)];
+  }, [products]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      const catOk = activeCategory === "All" || p.category === activeCategory;
-      const textOk =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.summary.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q);
-      return catOk && textOk;
-    });
+    const order = new Map<string, number>(PRINT_CATEGORIES.map((c, idx) => [c, idx]));
+    return products
+      .filter((p) => {
+        const catOk = activeCategory === "All" || p.category === activeCategory;
+        const textOk =
+          !q ||
+          p.name.toLowerCase().includes(q) ||
+          p.summary.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q);
+        return catOk && textOk;
+      })
+      .sort((a, b) => (order.get(a.category) ?? 99) - (order.get(b.category) ?? 99));
   }, [products, activeCategory, search]);
 
   return (

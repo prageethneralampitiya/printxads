@@ -21,7 +21,7 @@ export function middleware(request: NextRequest) {
     // ignore invalid URL
   }
   const uniqueR2 = Array.from(new Set(r2OriginList));
-  const connectSources = ["'self'", apiOrigin, ...uniqueR2, dev ? "http://localhost:4000 http://127.0.0.1:4000" : ""].filter(Boolean).join(" ");
+  const connectSources = ["'self'", "blob:", "data:", apiOrigin, ...uniqueR2, dev ? "http://localhost:4000 http://127.0.0.1:4000" : ""].filter(Boolean).join(" ");
 
   const imgSources = ["'self'", "data:", "blob:", ...uniqueR2].filter(Boolean).join(" ");
   const mediaSources = ["'self'", "data:", "blob:", ...uniqueR2].filter(Boolean).join(" ");

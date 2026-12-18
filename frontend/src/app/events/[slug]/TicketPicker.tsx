@@ -7,6 +7,7 @@ import { formatLkr } from "@/lib/format";
 import { uploadMediaFile } from "@/lib/storage-client";
 import { fieldErrors, guestSchema } from "@/lib/validation";
 import { Button } from "@/components/Button";
+import { CardPaymentNoticeModal } from "@/components/CardPaymentNoticeModal";
 import { TextField } from "@/components/Field";
 
 interface CheckoutBookingSummary {
@@ -76,7 +77,8 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
   const [holdRemainingMs, setHoldRemainingMs] = useState<number>(0);
   const [reserving, setReserving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [method, setMethod] = useState<"CARD_SANDBOX" | "BANK_TRANSFER">("CARD_SANDBOX");
+  const [method, setMethod] = useState<"CARD_SANDBOX" | "BANK_TRANSFER">("BANK_TRANSFER");
+  const [cardNoticeOpen, setCardNoticeOpen] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptUrl, setReceiptUrl] = useState("");
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
@@ -500,21 +502,21 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
             name="method"
             checked={method === "CARD_SANDBOX"}
             onChange={() => {
-              setMethod("CARD_SANDBOX");
               setServerError("");
+              setCardNoticeOpen(true);
             }}
+            onClick={() => setCardNoticeOpen(true)}
             className="mt-1"
           />
           <div>
-            <span className="text-sm font-medium text-forest">
-              {isSandboxUi
-                ? "Card Payment (Visa / Mastercard — PayHere Sandbox)"
-                : "Card Payment (Visa / Mastercard — PayHere)"}
+            <span className="inline-flex items-center gap-2 text-sm font-medium text-forest">
+              Card Payment (Visa / Mastercard)
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                Maintenance
+              </span>
             </span>
             <p className="text-xs text-muted">
-              {isSandboxUi
-                ? "Redirects to the PayHere Sandbox Payment Portal to complete your test card payment."
-                : "Redirects securely to PayHere to complete your online card payment."}
+              Temporarily paused for maintenance — click to view bank transfer &amp; support options.
             </p>
           </div>
         </label>
@@ -581,16 +583,10 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           <Button
             type="button"
             disabled={submitting || count === 0}
-            onClick={() => void runCheckout("GATEWAY")}
+            onClick={() => setCardNoticeOpen(true)}
             className="w-full justify-center"
           >
-            {submitting
-              ? isSandboxUi
-                ? "Opening PayHere Sandbox..."
-                : "Redirecting to PayHere..."
-              : isSandboxUi
-                ? `Pay with Card (PayHere Sandbox) · ${formatLkr(total)}`
-                : `Pay with Card · ${formatLkr(total)}`}
+            {`Pay with Card · ${formatLkr(total)}`}
           </Button>
           {isSandboxUi && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
@@ -627,6 +623,11 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
             : `Submit Bank Transfer Booking · ${formatLkr(total)}`}
         </Button>
       )}
+      <CardPaymentNoticeModal
+        open={cardNoticeOpen}
+        onClose={() => setCardNoticeOpen(false)}
+        onSwitchToBankTransfer={() => setMethod("BANK_TRANSFER")}
+      />
     </form>
   );
 }

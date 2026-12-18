@@ -75,7 +75,10 @@ export function mapApiEvent(e: ApiEvent): EventItem & { id: string; isPublished?
 
 export async function fetchProducts(): Promise<Product[] | null> {
   try {
-    return await request<Product[]>("/commerce/products", { cache: "no-store" });
+    return await request<Product[]>("/commerce/products", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
   } catch {
     return null;
   }
@@ -83,7 +86,10 @@ export async function fetchProducts(): Promise<Product[] | null> {
 
 export async function fetchProduct(slug: string): Promise<Product | null> {
   try {
-    return await request<Product>(`/commerce/products/${encodeURIComponent(slug)}`, { cache: "no-store" });
+    return await request<Product>(`/commerce/products/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
   } catch {
     return null;
   }
@@ -139,7 +145,10 @@ export function submitContact(payload: { name: string; email: string; message: s
 
 export async function fetchEvents(): Promise<(EventItem & { id: string })[] | null> {
   try {
-    const list = await request<ApiEvent[]>("/events", { cache: "no-store" });
+    const list = await request<ApiEvent[]>("/events", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
     return list.map(mapApiEvent);
   } catch {
     return null;
@@ -148,7 +157,10 @@ export async function fetchEvents(): Promise<(EventItem & { id: string })[] | nu
 
 export async function fetchEvent(slug: string): Promise<(EventItem & { id: string }) | null> {
   try {
-    const item = await request<ApiEvent>(`/events/${encodeURIComponent(slug)}`, { cache: "no-store" });
+    const item = await request<ApiEvent>(`/events/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
     return mapApiEvent(item);
   } catch {
     return null;

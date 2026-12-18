@@ -313,6 +313,64 @@ export default function AdminCustomizePage() {
         </div>
       </div>
 
+      {/* Seasonal Effect Control — December Snowfall ON / OFF */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-line bg-paper px-5 py-4">
+        <div className="flex items-center gap-3">
+          <span
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage-soft text-lg"
+            aria-hidden="true"
+          >
+            ❄️
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-forest">December Snowfall Effect</p>
+            <p className="text-xs text-muted">
+              Toggle the gentle falling snow animation across the public website.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span
+            className={`font-mono text-xs font-bold uppercase tracking-wider ${
+              config.snowEffectEnabled ? "text-emerald-700" : "text-muted"
+            }`}
+          >
+            {config.snowEffectEnabled ? "ON" : "OFF"}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={config.snowEffectEnabled}
+            aria-label="Toggle December Snowfall Effect"
+            onClick={() => {
+              const next: HomeSiteConfig = {
+                ...config,
+                snowEffectEnabled: !config.snowEffectEnabled,
+              };
+              setConfig(next);
+              saveHomeConfig(next);
+              setToast({
+                msg: next.snowEffectEnabled
+                  ? "December snowfall effect turned ON for the live website."
+                  : "December snowfall effect turned OFF.",
+                type: "success",
+              });
+            }}
+            className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+              config.snowEffectEnabled
+                ? "border-forest bg-forest"
+                : "border-line bg-sage-soft"
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                config.snowEffectEnabled ? "translate-x-7" : "translate-x-1"
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
       {/* Section Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-line pb-3">
         {(
