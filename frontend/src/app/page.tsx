@@ -13,11 +13,8 @@ export default function Home() {
       {/* Circular Slider Scrolling Stage */}
       <CircularSlider />
 
-      {/* Customizable Ecosystem, Workflow & Formats */}
-      <HomeSections />
-
-      {/* 3-Row Auto-Moving & Draggable Our Works Gallery */}
-      <WorksGallery />
+      {/* Customizable Ecosystem, Fresh From Our Print Floor (WorksGallery), Workflow & Formats */}
+      <HomeSections afterEcosystem={<WorksGallery />} />
 
       {/* 3D Interactive Let's Connect Footer Showcase */}
       <LetsConnectSection />

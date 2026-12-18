@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Placeholder } from "@/components/Placeholder";
 import { Reveal } from "@/components/Reveal";
 import { useHomeConfig } from "@/lib/home-config";
@@ -61,7 +61,7 @@ const STEP_VISUALS = [
   },
 ];
 
-export function HomeSections() {
+export function HomeSections({ afterEcosystem }: { afterEcosystem?: ReactNode } = {}) {
   const config = useHomeConfig();
   const products = useCustomProducts();
   const [lang] = useLang();
@@ -363,6 +363,8 @@ export function HomeSections() {
           );
         })()}
       </section>
+
+      {afterEcosystem}
 
       {/* How It Works — 3D Tactile Studio Workflow matching Let's Connect */}
       <section
