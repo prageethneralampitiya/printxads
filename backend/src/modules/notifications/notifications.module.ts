@@ -46,30 +46,6 @@ export class NotificationsService {
  * Currently: messages are logged and marked SENT so the system functions
  * end-to-end without crashing, and you can see what would be sent.
  */
-/**
- * Normalizes Sri Lankan and international phone inputs (e.g. `077 123 4567`, `771234567`, `+94771234567`)
- * to E.164 (`+94771234567`) for Twilio/Meta WhatsApp and digits-only (`94771234567`) for Notify.lk.
- */
-export function normalizePhoneForDelivery(raw: string): { e164: string; digits: string } {
-  const trimmed = raw.trim().replace(/^whatsapp:/i, "");
-  const hasPlus = trimmed.startsWith("+");
-  const digitsOnly = trimmed.replace(/[^0-9]/g, "");
-
-  let normalizedDigits = digitsOnly;
-  if (!hasPlus) {
-    if (digitsOnly.length === 10 && digitsOnly.startsWith("0")) {
-      normalizedDigits = `94${digitsOnly.slice(1)}`;
-    } else if (digitsOnly.length === 9 && digitsOnly.startsWith("7")) {
-      normalizedDigits = `94${digitsOnly}`;
-    }
-  }
-
-  return {
-    e164: `+${normalizedDigits}`,
-    digits: normalizedDigits,
-  };
-}
-
 @Injectable()
 export class OutboxProcessorService {
   private readonly logger = new Logger(OutboxProcessorService.name);
@@ -144,70 +120,54 @@ export class OutboxProcessorService {
   // ── Provider implementations (Resend / SendGrid / Twilio / Notify.lk) ────
 
   private async sendEmail(to: string, template: string, payload: Record<string, unknown>) {
-    const brevoApiKey = process.env.BREVO_API_KEY;
     const resendApiKey = process.env.RESEND_API_KEY;
     const sendgridApiKey = process.env.SENDGRID_API_KEY;
-    const fromEmail = process.env.BREVO_SENDER_EMAIL ?? process.env.EMAIL_FROM_ADDRESS ?? "tickets@printxads.lk";
-    const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.FRONTEND_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+    const fromEmail = process.env.EMAIL_FROM_ADDRESS ?? "tickets@printxads.lk";
+    const appUrl = process.env.FRONTEND_APP_URL ?? "http://localhost:3000";
 
     const { subject, html } = this.renderEmailTemplate(template, to, payload, appUrl);
 
-    // 1. Try Brevo if configured
-    if (brevoApiKey) {
-      await this.sendViaBrevo(brevoApiKey, fromEmail, to, subject, html);
-      return;
-    }
-
-    // 2. Try Resend if configured
+    // 1. Try Resend if configured
     if (resendApiKey) {
       await this.sendViaResend(resendApiKey, fromEmail, to, subject, html);
       return;
     }
 
-    // 3. Try SendGrid if configured
+    // 2. Try SendGrid if configured
     if (sendgridApiKey) {
       await this.sendViaSendgrid(sendgridApiKey, fromEmail, to, subject, html);
       return;
     }
 
-    // 4. Fallback dev logger when no API keys are set in environment
+    // 3. Fallback dev logger when no API keys are set in environment
     this.logger.log(`[EMAIL DEV STUB] to=${to} subject="${subject}" payload=${JSON.stringify(payload)}`);
   }
 
   private async sendWhatsApp(to: string, template: string, payload: Record<string, unknown>) {
-    const metaAccessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-    const metaPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
     const twilioAccountSid = process.env.TWILIO_ACCOUNT_SID;
     const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN;
-    const twilioFrom = process.env.TWILIO_FROM_NUMBER;
+    const twilioFrom = process.env.TWILIO_FROM_NUMBER; // e.g. "whatsapp:+14155238886" or "+14155238886"
 
     const notifylkUserId = process.env.NOTIFYLK_USER_ID;
     const notifylkApiKey = process.env.NOTIFYLK_API_KEY;
     const notifylkSenderId = process.env.NOTIFYLK_SENDER_ID ?? "NotifyDEMO";
 
-    const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.FRONTEND_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-    const message = this.renderSmsTemplate(template, payload, appUrl);
+    const appUrl = process.env.FRONTEND_APP_URL ?? "http://localhost:3000";
+    const message = this.renderSmsTemplate(template, to, payload, appUrl);
 
-    // 1. Try Meta WhatsApp Cloud API if configured
-    if (metaAccessToken && metaPhoneNumberId) {
-      await this.sendViaMetaWhatsApp(metaAccessToken, metaPhoneNumberId, to, message);
-      return;
-    }
-
-    // 2. Try Twilio (WhatsApp or SMS) if configured
+    // 1. Try Twilio if configured
     if (twilioAccountSid && twilioAuthToken && twilioFrom) {
       await this.sendViaTwilio(twilioAccountSid, twilioAuthToken, twilioFrom, to, message);
       return;
     }
 
-    // 3. Try Notify.lk (Sri Lanka Transactional SMS) if configured
+    // 2. Try Notify.lk (Sri Lanka SMS) if configured
     if (notifylkUserId && notifylkApiKey) {
       await this.sendViaNotifyLk(notifylkUserId, notifylkApiKey, notifylkSenderId, to, message);
       return;
     }
 
-    // 4. Fallback dev logger when no SMS/WhatsApp provider is configured
+    // 3. Fallback dev logger when no SMS/WhatsApp provider is configured
     this.logger.log(`[WHATSAPP/SMS DEV STUB] to=${to} message="${message}"`);
   }
 
@@ -279,13 +239,11 @@ export class OutboxProcessorService {
     };
   }
 
-  public renderSmsTemplate(template: string, payload: Record<string, unknown>, appUrl: string): string {
+  private renderSmsTemplate(template: string, to: string, payload: Record<string, unknown>, appUrl: string): string {
     if (template === "TICKETS_ISSUED") {
       const reference = String(payload.reference ?? "");
       const count = Number(payload.ticketCount ?? 1);
-      const buyerEmail = typeof payload.buyerEmail === "string" ? payload.buyerEmail.trim() : "";
-      const emailQuery = buyerEmail ? `?email=${encodeURIComponent(buyerEmail)}` : "";
-      const viewUrl = `${appUrl}/tickets/${encodeURIComponent(reference)}${emailQuery}`;
+      const viewUrl = `${appUrl}/tickets/${encodeURIComponent(reference)}?email=${encodeURIComponent(to)}`;
       return `Print X: Your ${count} ticket(s) [Ref: ${reference}] are confirmed! View your scannable QR pass: ${viewUrl}`;
     }
 
@@ -299,28 +257,6 @@ export class OutboxProcessorService {
   }
 
   // ── HTTP API Dispatchers ─────────────────────────────────────────────────
-
-  private async sendViaBrevo(apiKey: string, from: string, to: string, subject: string, html: string): Promise<void> {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": apiKey,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        sender: { name: "PRINT X ADS.LK", email: from },
-        to: [{ email: to }],
-        subject,
-        htmlContent: html,
-      }),
-    });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Brevo API error (${res.status}): ${text}`);
-    }
-  }
 
   private async sendViaResend(apiKey: string, from: string, to: string, subject: string, html: string): Promise<void> {
     const res = await fetch("https://api.resend.com/emails", {
@@ -364,37 +300,10 @@ export class OutboxProcessorService {
     }
   }
 
-  private async sendViaMetaWhatsApp(
-    accessToken: string,
-    phoneNumberId: string,
-    to: string,
-    body: string,
-  ): Promise<void> {
-    const { digits } = normalizePhoneForDelivery(to);
-    const res = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to: digits,
-        type: "text",
-        text: { preview_url: true, body },
-      }),
-    });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Meta WhatsApp API error (${res.status}): ${text}`);
-    }
-  }
-
   private async sendViaTwilio(accountSid: string, authToken: string, from: string, to: string, body: string): Promise<void> {
-    const { e164 } = normalizePhoneForDelivery(to);
+    const cleanTo = to.trim();
     const isWhatsApp = from.startsWith("whatsapp:");
-    const recipient = isWhatsApp ? `whatsapp:${e164}` : e164;
+    const recipient = isWhatsApp && !cleanTo.startsWith("whatsapp:") ? `whatsapp:${cleanTo.replace(/\s+/g, "")}` : cleanTo;
 
     const params = new URLSearchParams();
     params.append("From", from);
@@ -418,7 +327,7 @@ export class OutboxProcessorService {
   }
 
   private async sendViaNotifyLk(userId: string, apiKey: string, senderId: string, to: string, message: string): Promise<void> {
-    const { digits } = normalizePhoneForDelivery(to);
+    const cleanNumber = to.replace(/[^0-9]/g, "");
     const res = await fetch("https://app.notify.lk/api/v1/send", {
       method: "POST",
       headers: {
@@ -428,7 +337,7 @@ export class OutboxProcessorService {
         user_id: userId,
         api_key: apiKey,
         sender_id: senderId,
-        to: digits,
+        to: cleanNumber,
         message,
       }),
     });

@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Get,
   Headers,
@@ -9,7 +8,6 @@ import {
   Injectable,
   Module,
   NotFoundException,
-  Optional,
   Param,
   Post,
   RawBodyRequest,
@@ -26,10 +24,7 @@ import { verifyHmac } from "@/common/crypto.util";
 import { PrismaService } from "@/common/prisma.service";
 import { AuditService } from "@/modules/audit/audit.module";
 import { LedgerModule, LedgerService } from "@/modules/ledger/ledger.module";
-import {
-  NotificationsService,
-  OutboxProcessorService,
-} from "@/modules/notifications/notifications.module";
+import { NotificationsService } from "@/modules/notifications/notifications.module";
 
 export class WebhookPayloadDto {
   @IsString() @MaxLength(120) providerEventId!: string;
@@ -74,7 +69,6 @@ export class PaymentsService {
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
-    @Optional() private readonly outboxProcessor?: OutboxProcessorService,
   ) {}
 
   /**
@@ -233,7 +227,7 @@ export class PaymentsService {
     const isSuccess = statusCode === "2";
     const status = isSuccess ? "CAPTURED" : "FAILED";
 
-    const txRes = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const existingPayment = await tx.payment.findFirst({ where: { bookingId: booking.id } });
       if (existingPayment?.status === "CAPTURED") {
         return { idempotent: true, paymentId: existingPayment.id };
@@ -293,11 +287,7 @@ export class PaymentsService {
               channel: "WHATSAPP",
               recipient: booking.buyerWhatsapp,
               template: "TICKETS_ISSUED",
-              payload: {
-                reference: booking.reference,
-                ticketCount: booking.tickets.length,
-                buyerEmail: booking.buyerEmail,
-              },
+              payload: { reference: booking.reference, ticketCount: booking.tickets.length },
             },
             tx,
           );
@@ -316,10 +306,6 @@ export class PaymentsService {
 
       return { success: true, paymentId: payment.id, status: payment.status };
     });
-    if (isSuccess) {
-      void this.outboxProcessor?.runOnce().catch(() => {});
-    }
-    return txRes;
   }
 
   async handleGatewayWebhook(rawBody: Buffer | undefined, signature: string | undefined, dto: WebhookPayloadDto) {
@@ -380,11 +366,7 @@ export class PaymentsService {
               channel: "WHATSAPP",
               recipient: booking.buyerWhatsapp,
               template: "TICKETS_ISSUED",
-              payload: {
-                reference: booking.reference,
-                ticketCount: booking.tickets.length,
-                buyerEmail: booking.buyerEmail,
-              },
+              payload: { reference: booking.reference, ticketCount: booking.tickets.length },
             },
             tx,
           );
@@ -417,7 +399,7 @@ export class PaymentsService {
       throw new BadRequestException("Payment is not awaiting manual verification or sandbox confirmation.");
     }
 
-    const txResult = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({
         where: { id: payment.id },
         data: { status: "CAPTURED", verifiedAt: new Date() },
@@ -449,11 +431,7 @@ export class PaymentsService {
             channel: "WHATSAPP",
             recipient: payment.booking.buyerWhatsapp,
             template: "TICKETS_ISSUED",
-            payload: {
-              reference: payment.booking.reference,
-              ticketCount: payment.booking.tickets.length,
-              buyerEmail: payment.booking.buyerEmail,
-            },
+            payload: { reference: payment.booking.reference, ticketCount: payment.booking.tickets.length },
           },
           tx,
         );
@@ -470,100 +448,6 @@ export class PaymentsService {
         tx,
       );
       return updated;
-    });
-    void this.outboxProcessor?.runOnce().catch(() => {});
-    return txResult;
-  }
-
-  async refundPayment(paymentId: string, staffId: string, staffRole: string) {
-    const payment = await this.prisma.payment.findUnique({
-      where: { id: paymentId },
-      include: {
-        booking: {
-          include: {
-            event: { include: { organizer: true } },
-            tickets: true,
-          },
-        },
-      },
-    });
-    if (!payment) throw new NotFoundException("Payment not found.");
-    if (payment.status !== "CAPTURED") {
-      throw new BadRequestException("Only CAPTURED payments can be refunded.");
-    }
-    if (payment.booking.tickets.some((t) => t.status === "CHECKED_IN")) {
-      throw new BadRequestException("Cannot refund a booking that already has checked-in tickets.");
-    }
-
-    const lockedSettlement = await this.prisma.settlement.findFirst({
-      where: { eventId: payment.booking.eventId, status: { not: "DRAFT" } },
-    });
-    if (lockedSettlement) {
-      throw new ConflictException(
-        "Cannot refund booking after event settlement has been approved or paid.",
-      );
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.payment.update({
-        where: { id: payment.id },
-        data: { status: "REFUNDED" },
-      });
-      await tx.ticketBooking.update({
-        where: { id: payment.bookingId },
-        data: { status: "REFUNDED" },
-      });
-      await tx.ticket.updateMany({
-        where: { bookingId: payment.bookingId, status: "VALID" },
-        data: { status: "CANCELLED" },
-      });
-
-      const tierCounts = new Map<string, number>();
-      for (const tk of payment.booking.tickets) {
-        if (tk.status !== "CANCELLED") {
-          tierCounts.set(tk.tierId, (tierCounts.get(tk.tierId) ?? 0) + 1);
-        }
-      }
-      for (const [tierId, qty] of tierCounts.entries()) {
-        await tx.ticketTier.update({
-          where: { id: tierId },
-          data: { available: { increment: qty } },
-        });
-      }
-
-      await this.ledger.postBookingRefund(
-        {
-          bookingId: payment.bookingId,
-          grossMinor: payment.amountMinor,
-          commissionBps: payment.booking.event.organizer.commissionBps,
-          idempotencyBase: `payment:${payment.id}`,
-        },
-        tx,
-      );
-
-      await this.audit.record(
-        {
-          actorId: staffId,
-          actorRole: staffRole,
-          action: "PAYMENT_REFUNDED",
-          resourceType: "Payment",
-          resourceId: payment.id,
-          metadata: {
-            bookingId: payment.bookingId,
-            reference: payment.booking.reference,
-            amountMinor: payment.amountMinor,
-          },
-        },
-        tx,
-      );
-
-      return {
-        refunded: true,
-        paymentId: updated.id,
-        bookingId: payment.bookingId,
-        reference: payment.booking.reference,
-        status: updated.status,
-      };
     });
   }
 
@@ -654,14 +538,6 @@ export class PaymentsController {
   @HttpCode(200)
   reconcile(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
     return this.payments.approveBankTransfer(id, req.staff!.userId, req.staff!.role);
-  }
-
-  @Post(":id/refund")
-  @UseGuards(StaffAuthGuard, RolesGuard)
-  @Roles("FINANCE_STAFF")
-  @HttpCode(200)
-  refund(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
-    return this.payments.refundPayment(id, req.staff!.userId, req.staff!.role);
   }
 }
 

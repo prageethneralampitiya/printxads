@@ -161,33 +161,4 @@ describe("Frontend Checkout -> PostgreSQL Backend -> TicketViewer Integration", 
     expect(data.ok).toBe(false);
     expect(data.error).toContain("unavailable");
   });
-
-  it("blocks local card simulation (SUCCESS/FAILED) when running in live production mode", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("PAYMENT_SANDBOX", "false");
-    vi.stubEnv("NEXT_PUBLIC_PAYMENT_SANDBOX", "false");
-
-    try {
-      const req = new Request("http://localhost:3000/api/events/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventSlug: "colombo-night-live",
-          buyerName: "Live Buyer",
-          buyerEmail: "live@example.com",
-          buyerPhone: "0771234567",
-          paymentMethod: "CARD_SANDBOX",
-          cardSandboxOutcome: "SUCCESS",
-          items: [{ tierId: "tier_1", quantity: 1 }],
-        }),
-      });
-
-      const res = await checkoutPost(req);
-      const data = await res.json();
-      expect(res.status).toBe(403);
-      expect(data.code).toBe("SANDBOX_DISABLED");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
 });

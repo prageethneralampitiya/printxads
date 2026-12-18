@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { API_BASE, fetchEvent, mapApiEvent, type ApiEvent } from "@/lib/api";
 import { sendBrevoEmail } from "@/lib/brevo";
+import { commitTicketBookingTransaction } from "@/lib/events-r2";
+import { isR2Configured } from "@/lib/r2";
 
 export const dynamic = "force-dynamic";
 
@@ -42,22 +44,6 @@ export async function POST(req: Request) {
     const paymentMethod: CheckoutPaymentChoice =
       body.paymentMethod === "CARD_SANDBOX" ? "CARD_SANDBOX" : "BANK_TRANSFER";
 
-    const isSandboxAllowed =
-      process.env.NODE_ENV !== "production" ||
-      process.env.PAYMENT_SANDBOX === "true" ||
-      process.env.NEXT_PUBLIC_PAYMENT_SANDBOX === "true";
-
-    if (
-      paymentMethod === "CARD_SANDBOX" &&
-      (body.cardSandboxOutcome === "SUCCESS" || body.cardSandboxOutcome === "FAILED") &&
-      !isSandboxAllowed
-    ) {
-      return NextResponse.json(
-        { ok: false, code: "SANDBOX_DISABLED", error: "Local card simulation is disabled in live payment mode." },
-        { status: 403 },
-      );
-    }
-
     // Card Payment Sandbox: Failed / Not Completed option aborts before touching DB
     if (paymentMethod === "CARD_SANDBOX" && body.cardSandboxOutcome === "FAILED") {
       return NextResponse.json(
@@ -96,10 +82,49 @@ export async function POST(req: Request) {
       }
       backendEvent = (await evRes.json()) as ApiEvent;
     } catch {
-      return NextResponse.json(
-        { ok: false, error: "Booking database service is currently unavailable. Please try again shortly." },
-        { status: 503 },
-      );
+      if (!isR2Configured()) {
+        return NextResponse.json(
+          { ok: false, error: "Booking database service is currently unavailable. Please try again shortly." },
+          { status: 503 },
+        );
+      }
+      // NestJS PostgreSQL backend is unreachable — fall back to Cloudflare R2 ACID booking transaction
+      const quantities: Record<string, number> = { ...(body.quantities ?? {}) };
+      if (Array.isArray(body.items)) {
+        for (const item of body.items) {
+          quantities[item.tierId] = (quantities[item.tierId] ?? 0) + item.quantity;
+        }
+      }
+      const r2Res = await commitTicketBookingTransaction({
+        idempotencyKey:
+          body.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        eventSlug: body.eventSlug,
+        buyerName: body.buyerName,
+        buyerEmail: body.buyerEmail,
+        buyerPhone: body.buyerPhone,
+        paymentMethod,
+        quantities,
+        receiptUrl: body.receiptUrl,
+        paymentNote:
+          paymentMethod === "CARD_SANDBOX"
+            ? "Card Payment (Sandbox Complete)"
+            : "Bank Transfer Receipt Uploaded",
+      });
+      if (!r2Res.ok) {
+        const status =
+          r2Res.code === "INSUFFICIENT_TICKETS" || r2Res.code === "CONCURRENCY_CONFLICT"
+            ? 409
+            : r2Res.code === "EVENT_NOT_FOUND"
+              ? 404
+              : 400;
+        return NextResponse.json({ ok: false, code: r2Res.code, error: r2Res.message }, { status });
+      }
+      return NextResponse.json({
+        ok: true,
+        booking: r2Res.booking,
+        event: r2Res.event,
+        reference: r2Res.booking.id,
+      });
     }
 
     const items: Array<{ tierId: string; quantity: number }> =
@@ -139,10 +164,49 @@ export async function POST(req: Request) {
         }),
       });
     } catch {
-      return NextResponse.json(
-        { ok: false, error: "Booking database service is currently unavailable. Please try again shortly." },
-        { status: 503 },
-      );
+      if (!isR2Configured()) {
+        return NextResponse.json(
+          { ok: false, error: "Booking database service is currently unavailable. Please try again shortly." },
+          { status: 503 },
+        );
+      }
+      // NestJS PostgreSQL backend is unreachable — fall back to Cloudflare R2 ACID booking transaction
+      const quantities: Record<string, number> = { ...(body.quantities ?? {}) };
+      if (Array.isArray(body.items)) {
+        for (const item of body.items) {
+          quantities[item.tierId] = (quantities[item.tierId] ?? 0) + item.quantity;
+        }
+      }
+      const r2Res = await commitTicketBookingTransaction({
+        idempotencyKey:
+          body.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        eventSlug: body.eventSlug,
+        buyerName: body.buyerName,
+        buyerEmail: body.buyerEmail,
+        buyerPhone: body.buyerPhone,
+        paymentMethod,
+        quantities,
+        receiptUrl: body.receiptUrl,
+        paymentNote:
+          paymentMethod === "CARD_SANDBOX"
+            ? "Card Payment (Sandbox Complete)"
+            : "Bank Transfer Receipt Uploaded",
+      });
+      if (!r2Res.ok) {
+        const status =
+          r2Res.code === "INSUFFICIENT_TICKETS" || r2Res.code === "CONCURRENCY_CONFLICT"
+            ? 409
+            : r2Res.code === "EVENT_NOT_FOUND"
+              ? 404
+              : 400;
+        return NextResponse.json({ ok: false, code: r2Res.code, error: r2Res.message }, { status });
+      }
+      return NextResponse.json({
+        ok: true,
+        booking: r2Res.booking,
+        event: r2Res.event,
+        reference: r2Res.booking.id,
+      });
     }
 
     const checkoutData = (await checkoutRes.json().catch(() => ({}))) as {

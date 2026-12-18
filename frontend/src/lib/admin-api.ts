@@ -326,18 +326,6 @@ export function reconcilePayment(id: string) {
   });
 }
 
-export function refundPayment(id: string) {
-  return adminRequest<{
-    refunded: boolean;
-    paymentId: string;
-    bookingId: string;
-    reference: string;
-    status: string;
-  }>(`/payments/${id}/refund`, {
-    method: "POST",
-  });
-}
-
 // ─── Organizers, Settlements & System Ops ─────────────────────────────────────
 
 export interface Organizer {
@@ -393,13 +381,10 @@ export interface Settlement {
   organizerId: string;
   eventId: string;
   grossMinor: number;
-  refundsMinor?: number;
   commissionMinor: number;
   feesMinor: number;
   netPayableMinor: number;
-  status: "DRAFT" | "APPROVED" | "PAID" | string;
-  approvedAt?: string | null;
-  paidAt?: string | null;
+  status: string;
   createdAt: string;
   organizer: { name: string };
   event: { title: string };

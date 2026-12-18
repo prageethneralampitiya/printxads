@@ -2,19 +2,10 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  cancelAdminBooking,
-  fetchAdminBookings,
-  fetchAdminEvents,
-  reconcilePayment,
-  refundPayment,
-  type AdminBooking,
-  type AdminEvent,
-} from "@/lib/admin-api";
 import type { StoredInvitationOrder } from "@/lib/orders-r2";
-import { normalizeWhatsAppPhone } from "@/lib/events-r2";
+import type { EventItem } from "@/data/events";
+import { buildWhatsAppConfirmUrl, type EventBooking } from "@/lib/events-r2";
 import { formatDate, formatLkr } from "@/lib/format";
-import { useAdminContext } from "../AdminShell";
 import { StatCard, ToastBanner } from "../AdminUi";
 
 type PaymentTab =
@@ -22,55 +13,13 @@ type PaymentTab =
   | "PENDING_TRANSFER"
   | "PENDING_CARD"
   | "CONFIRMED"
-  | "CANCELLED"
+  | "REJECTED"
   | "ALL";
-
-function buildBookingWhatsAppUrl(b: AdminBooking): string {
-  const phone = normalizeWhatsAppPhone(b.buyerWhatsapp);
-  const ticketCodes = b.tickets.map((t) => t.code).join(", ");
-  const msg = [
-    `*PRINT X ADS.LK — TICKET CONFIRMED*`,
-    ``,
-    `Hi ${b.buyerName}, your payment has been verified and your tickets are confirmed!`,
-    ``,
-    `Event: *${b.event.title}*`,
-    `Venue: ${b.event.venue}`,
-    `Booking Ref: ${b.reference}`,
-    `Total Paid: LKR ${(b.totalMinor / 100).toLocaleString("en-LK")}`,
-    ``,
-    `*Unique Ticket Code(s):*`,
-    ticketCodes || b.reference,
-  ].join("\n");
-  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-}
-
-function summarizeBookingLines(b: AdminBooking) {
-  const grouped = new Map<
-    string,
-    { tierId: string; tierName: string; qty: number; lineTotalMinor: number }
-  >();
-  for (const tk of b.tickets) {
-    const existing = grouped.get(tk.tier.id);
-    if (existing) {
-      existing.qty += 1;
-      existing.lineTotalMinor += tk.tier.priceMinor;
-    } else {
-      grouped.set(tk.tier.id, {
-        tierId: tk.tier.id,
-        tierName: tk.tier.name,
-        qty: 1,
-        lineTotalMinor: tk.tier.priceMinor,
-      });
-    }
-  }
-  return Array.from(grouped.values());
-}
 
 function PaymentsContent() {
   const searchParams = useSearchParams();
-  const { refreshBadge } = useAdminContext();
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
-  const [events, setEvents] = useState<AdminEvent[]>([]);
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [invitations, setInvitations] = useState<StoredInvitationOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
@@ -90,21 +39,21 @@ function PaymentsContent() {
   async function load() {
     setLoading(true);
     try {
-      const [evList, bkList, ordRes] = await Promise.all([
-        fetchAdminEvents(),
-        fetchAdminBookings(),
-        fetch("/api/orders/store", { cache: "no-store" }).catch(() => null),
+      const [res, ordRes] = await Promise.all([
+        fetch("/api/events/store?bookings=1", { cache: "no-store" }),
+        fetch("/api/orders/store", { cache: "no-store" }),
       ]);
-      setEvents(evList);
-      setBookings(bkList);
-      if (ordRes && ordRes.ok) {
+      if (!res.ok) throw new Error("Failed to load payments.");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
+      if (ordRes.ok) {
         const ordData = (await ordRes.json()) as { invitations?: StoredInvitationOrder[] };
         setInvitations(ordData.invitations ?? []);
       }
-      await refreshBadge().catch(() => {});
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : "Failed to load payments from backend.",
+        msg: err instanceof Error ? err.message : "Failed to load payments.",
         type: "error",
       });
     } finally {
@@ -114,27 +63,30 @@ function PaymentsContent() {
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleConfirm(booking: AdminBooking) {
-    const pendingPayment = booking.payments.find(
-      (p) => p.status === "MANUAL_REVIEW" || p.status === "PENDING",
-    );
-    if (!pendingPayment) {
-      setToast({ msg: "No pending payment found to verify for this booking.", type: "error" });
-      return;
-    }
-
+  async function handleConfirm(booking: EventBooking) {
     setBusyId(booking.id);
     setLastWhatsappUrl("");
     try {
-      await reconcilePayment(pendingPayment.id);
-      const waUrl = buildBookingWhatsAppUrl(booking);
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        booking?: EventBooking;
+        whatsappUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.booking) {
+        throw new Error(payload.error || "Confirmation failed");
+      }
+      const waUrl = payload.whatsappUrl || buildWhatsAppConfirmUrl(payload.booking);
       setLastWhatsappUrl(waUrl);
-      const codes = booking.tickets.map((t) => t.code).join(", ");
       setToast({
-        msg: `Confirmed ${booking.reference}${codes ? ` (${codes})` : ""} in PostgreSQL & ledger. WhatsApp link ready.`,
+        msg: `Confirmed ${payload.booking.id} (${payload.booking.ticketIds.join(", ")}). Brevo confirmation email sent & WhatsApp opened.`,
         type: "success",
       });
       window.open(waUrl, "_blank", "noopener,noreferrer");
@@ -142,46 +94,6 @@ function PaymentsContent() {
     } catch (err) {
       setToast({
         msg: err instanceof Error ? err.message : "Failed to confirm payment.",
-        type: "error",
-      });
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleReject(booking: AdminBooking) {
-    setBusyId(booking.id);
-    try {
-      await cancelAdminBooking(booking.id);
-      setToast({
-        msg: `Booking ${booking.reference} cancelled and remaining tickets restored atomically.`,
-        type: "success",
-      });
-      await load();
-    } catch (err) {
-      setToast({
-        msg: err instanceof Error ? err.message : "Failed to cancel booking.",
-        type: "error",
-      });
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function handleRefund(booking: AdminBooking) {
-    const captured = booking.payments.find((p) => p.status === "CAPTURED");
-    if (!captured) return;
-    setBusyId(booking.id);
-    try {
-      await refundPayment(captured.id);
-      setToast({
-        msg: `Refunded ${booking.reference}: reversing ledger posted & tickets restored.`,
-        type: "success",
-      });
-      await load();
-    } catch (err) {
-      setToast({
-        msg: err instanceof Error ? err.message : "Failed to refund payment.",
         type: "error",
       });
     } finally {
@@ -245,61 +157,82 @@ function PaymentsContent() {
     }
   }
 
+  async function handleReject(booking: EventBooking) {
+    setBusyId(booking.id);
+    try {
+      const res = await fetch("/api/events/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject_booking", bookingId: booking.id }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Rejection failed");
+      }
+      setToast({
+        msg: `Payment ${booking.id} rejected and remaining tickets restored atomically.`,
+        type: "success",
+      });
+      await load();
+    } catch (err) {
+      setToast({
+        msg: err instanceof Error ? err.message : "Failed to reject payment.",
+        type: "error",
+      });
+    } finally {
+      setBusyId("");
+    }
+  }
+
   const baseFiltered = bookings.filter((b) => {
-    if (eventFilter !== "ALL" && b.eventId !== eventFilter) return false;
+    if (eventFilter !== "ALL" && b.eventSlug !== eventFilter) return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       return (
-        b.reference.toLowerCase().includes(q) ||
+        b.id.toLowerCase().includes(q) ||
         b.buyerName.toLowerCase().includes(q) ||
         b.buyerEmail.toLowerCase().includes(q) ||
-        b.buyerWhatsapp.toLowerCase().includes(q) ||
-        b.event.title.toLowerCase().includes(q)
+        b.buyerPhone.toLowerCase().includes(q) ||
+        b.eventTitle.toLowerCase().includes(q)
       );
     }
     return true;
   });
 
   const pendingTransfer = baseFiltered.filter(
-    (b) =>
-      b.status === "PENDING_MANUAL_REVIEW" &&
-      (b.payments[0]?.method ?? "BANK_TRANSFER") === "BANK_TRANSFER",
+    (b) => b.status === "WAITING_CONFIRMATION" && b.paymentMethod === "BANK_TRANSFER",
   );
   const pendingCard = baseFiltered.filter(
-    (b) =>
-      b.status === "PENDING_PAYMENT" &&
-      (b.payments[0]?.method ?? "CARD_GATEWAY") === "CARD_GATEWAY",
+    (b) => b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM" && b.paymentMethod === "CARD_SANDBOX",
   );
   const confirmedList = baseFiltered.filter((b) => b.status === "CONFIRMED");
-  const cancelledList = baseFiltered.filter(
-    (b) => b.status === "CANCELLED" || b.status === "REFUNDED",
-  );
+  const rejectedList = baseFiltered.filter((b) => b.status === "REJECTED");
 
   const pendingTransferSum = pendingTransfer.reduce((s, b) => s + b.totalMinor, 0);
   const pendingCardSum = pendingCard.reduce((s, b) => s + b.totalMinor, 0);
   const confirmedSum = confirmedList.reduce((s, b) => s + b.totalMinor, 0);
 
-  function renderBookingCard(b: AdminBooking) {
-    const primaryPayment = b.payments[0];
-    const isCard = (primaryPayment?.method ?? "CARD_GATEWAY") === "CARD_GATEWAY";
-    const isPending = b.status === "PENDING_MANUAL_REVIEW" || b.status === "PENDING_PAYMENT";
+  function renderBookingCard(b: EventBooking) {
+    const isPending =
+      b.status === "WAITING_CONFIRMATION" || b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM";
     const busy = busyId === b.id;
-    const waUrl = b.status === "CONFIRMED" ? buildBookingWhatsAppUrl(b) : "";
-    const lines = summarizeBookingLines(b);
-    const receiptUrl = primaryPayment?.receiptUrl ?? null;
+    const waUrl = b.status === "CONFIRMED" ? buildWhatsAppConfirmUrl(b) : "";
+    const isCard = b.paymentMethod === "CARD_SANDBOX";
 
     return (
       <div
         key={b.id}
-        className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-sm font-bold text-slate-900">{b.reference}</span>
+              <span className="font-mono text-sm font-bold text-slate-900">{b.id}</span>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                  isCard ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"
+                  isCard
+                    ? "bg-sky-100 text-sky-800"
+                    : "bg-amber-100 text-amber-800"
                 }`}
               >
                 {isCard ? "Card Payment" : "Bank Transfer"}
@@ -308,56 +241,55 @@ function PaymentsContent() {
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   b.status === "CONFIRMED"
                     ? "bg-emerald-100 text-emerald-800"
-                    : b.status === "CANCELLED" || b.status === "REFUNDED"
+                    : b.status === "REJECTED"
                       ? "bg-red-100 text-red-700"
                       : "bg-slate-100 text-slate-700"
                 }`}
               >
-                {b.status === "PENDING_PAYMENT"
-                  ? "Card Pending · Verify"
-                  : b.status === "PENDING_MANUAL_REVIEW"
+                {b.status === "PAYMENT_RECEIVED_PENDING_CONFIRM"
+                  ? "Money Received · Verify"
+                  : b.status === "WAITING_CONFIRMATION"
                     ? "Waiting Bank Receipt Check"
                     : b.status}
               </span>
               <span className="text-xs text-slate-400">{formatDate(b.createdAt)}</span>
             </div>
-            <p className="mt-1 text-sm font-semibold text-slate-800">{b.event.title}</p>
+            <p className="mt-1 text-sm font-semibold text-slate-800">{b.eventTitle}</p>
             <p className="text-xs text-slate-600">
-              <strong>{b.buyerName}</strong> · {b.buyerWhatsapp} · {b.buyerEmail}
+              <strong>{b.buyerName}</strong> · {b.buyerPhone} · {b.buyerEmail}
             </p>
           </div>
           <div className="text-right">
             <p className="text-lg font-bold text-slate-900">{formatLkr(b.totalMinor)}</p>
-            <p className="text-xs text-slate-500">{b.tickets.length} ticket(s)</p>
+            <p className="text-xs text-slate-500">
+              {b.lines.reduce((s, l) => s + l.qty, 0)} ticket(s)
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {lines.map((l) => (
-            <span
-              key={l.tierId}
-              className="rounded bg-slate-100 px-2.5 py-1 font-medium text-slate-700"
-            >
+          {b.lines.map((l) => (
+            <span key={l.tierId} className="rounded bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
               {l.tierName} × {l.qty} ({formatLkr(l.lineTotalMinor)})
             </span>
           ))}
         </div>
 
-        {receiptUrl && (
+        {b.receiptUrl && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
             <div className="min-w-0 flex-1">
               <span className="font-semibold text-amber-900">Uploaded Bank Receipt: </span>
               <a
-                href={receiptUrl}
+                href={b.receiptUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="break-all text-sky-700 underline"
+                className="text-sky-700 underline break-all"
               >
-                {receiptUrl}
+                {b.receiptUrl}
               </a>
             </div>
             <a
-              href={receiptUrl}
+              href={b.receiptUrl}
               target="_blank"
               rel="noreferrer"
               className="shrink-0 rounded bg-amber-700 px-2.5 py-1 font-semibold text-white hover:bg-amber-800"
@@ -367,12 +299,10 @@ function PaymentsContent() {
           </div>
         )}
 
-        {b.status === "CONFIRMED" && b.tickets.length > 0 && (
+        {b.ticketIds.length > 0 && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-            <span className="font-semibold">Unique Ticket Code(s): </span>
-            <span className="font-mono font-bold">
-              {b.tickets.map((t) => t.code).join(", ")}
-            </span>
+            <span className="font-semibold">Unique Ticket ID(s): </span>
+            <span className="font-mono font-bold">{b.ticketIds.join(", ")}</span>
           </div>
         )}
 
@@ -393,7 +323,7 @@ function PaymentsContent() {
                 onClick={() => void handleReject(b)}
                 className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
-                Cancel &amp; Restore Tickets
+                Reject &amp; Restore Tickets
               </button>
             </>
           )}
@@ -407,18 +337,6 @@ function PaymentsContent() {
               Open WhatsApp Message ↗
             </a>
           )}
-          {b.status === "CONFIRMED" &&
-            b.payments.some((p) => p.status === "CAPTURED") &&
-            !b.tickets.some((t) => t.status === "CHECKED_IN") && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleRefund(b)}
-                className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-              >
-                {busy ? "Refunding..." : "Refund & Reverse Ledger"}
-              </button>
-            )}
         </div>
       </div>
     );
@@ -432,8 +350,8 @@ function PaymentsContent() {
             Payment Verification &amp; Reconciliation
           </h1>
           <p className="text-sm text-slate-500">
-            Reconcile PostgreSQL payments separated by <strong>Bank Transfer</strong> (receipt check) and{" "}
-            <strong>Card Payment</strong> before activating signed QR tickets &amp; ledger entries.
+            Pending payments are separated by <strong>Bank Transfer</strong> (receipt check) and{" "}
+            <strong>Card Payment</strong> before issuing Unique Ticket IDs &amp; WhatsApp confirmation.
           </p>
         </div>
         <button
@@ -476,7 +394,7 @@ function PaymentsContent() {
         <StatCard
           label="Pending Card Payments"
           value={String(pendingCard.length)}
-          hint={`${formatLkr(pendingCardSum)} awaiting capture`}
+          hint={`${formatLkr(pendingCardSum)} received · verify`}
           accent={pendingCard.length > 0}
         />
         <StatCard
@@ -486,8 +404,8 @@ function PaymentsContent() {
           accent
         />
         <StatCard
-          label="Cancelled / Refunded"
-          value={String(cancelledList.length)}
+          label="Rejected"
+          value={String(rejectedList.length)}
           hint="Tickets restored atomically"
         />
       </div>
@@ -501,7 +419,7 @@ function PaymentsContent() {
               ["PENDING_TRANSFER", `Bank Transfers (${pendingTransfer.length})`],
               ["PENDING_CARD", `Card Payments (${pendingCard.length})`],
               ["CONFIRMED", `Confirmed (${confirmedList.length})`],
-              ["CANCELLED", `Cancelled (${cancelledList.length})`],
+              ["REJECTED", `Rejected (${rejectedList.length})`],
               ["ALL", `All (${baseFiltered.length})`],
             ] as Array<[PaymentTab, string]>
           ).map(([key, label]) => (
@@ -528,7 +446,7 @@ function PaymentsContent() {
           >
             <option value="ALL">All Events</option>
             {events.map((ev) => (
-              <option key={ev.id} value={ev.id}>
+              <option key={ev.slug} value={ev.slug}>
                 {ev.title}
               </option>
             ))}
@@ -549,6 +467,7 @@ function PaymentsContent() {
         </div>
       ) : tab === "PENDING_SPLIT" ? (
         <div className="grid gap-6 lg:grid-cols-2">
+          {/* Column 1: Bank Transfer Pending */}
           <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/30 p-4">
             <div className="flex items-center justify-between">
               <div>
@@ -556,7 +475,7 @@ function PaymentsContent() {
                   Bank Transfers Pending Verification
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Inspect uploaded bank slip URL, then confirm or cancel.
+                  Inspect uploaded bank slip URL, then confirm or reject.
                 </p>
               </div>
               <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
@@ -572,6 +491,7 @@ function PaymentsContent() {
             )}
           </section>
 
+          {/* Column 2: Card Payments Pending */}
           <section className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/30 p-4">
             <div className="flex items-center justify-between">
               <div>
@@ -579,7 +499,7 @@ function PaymentsContent() {
                   Card Payments Pending Verification
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Pending card checkouts; confirm to activate QR tickets &amp; ledger entries.
+                  Money received via card checkout; confirm to issue Ticket IDs &amp; WhatsApp.
                 </p>
               </div>
               <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold text-sky-800">
@@ -603,8 +523,8 @@ function PaymentsContent() {
               ? pendingCard
               : tab === "CONFIRMED"
                 ? confirmedList
-                : tab === "CANCELLED"
-                  ? cancelledList
+                : tab === "REJECTED"
+                  ? rejectedList
                   : baseFiltered
           ).map(renderBookingCard)}
         </div>
@@ -632,7 +552,7 @@ function PaymentsContent() {
               .map((inv) => (
                 <div
                   key={inv.id}
-                  className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm"
+                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -658,7 +578,7 @@ function PaymentsContent() {
                         href={inv.receiptUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="break-all text-sky-700 underline"
+                        className="text-sky-700 underline break-all"
                       >
                         {inv.receiptUrl}
                       </a>

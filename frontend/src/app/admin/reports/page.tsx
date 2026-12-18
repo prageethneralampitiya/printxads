@@ -2,12 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  fetchAdminBookings,
-  fetchAdminEvents,
-  type AdminBooking,
-  type AdminEvent,
-} from "@/lib/admin-api";
+import type { EventItem } from "@/data/events";
+import type { EventBooking } from "@/lib/events-r2";
 import { formatDate, formatLkr } from "@/lib/format";
 import { StatCard, ToastBanner } from "../AdminUi";
 
@@ -15,7 +11,6 @@ interface TierReportRow {
   tierId: string;
   tierName: string;
   priceMinor: number;
-  capacity: number;
   remaining: number;
   confirmedSold: number;
   pendingSold: number;
@@ -23,12 +18,11 @@ interface TierReportRow {
 }
 
 interface EventReportRow {
-  event: AdminEvent;
-  totalCapacity: number;
+  event: EventItem;
   totalRemaining: number;
   confirmedTickets: number;
   pendingTickets: number;
-  cancelledTickets: number;
+  rejectedTickets: number;
   confirmedRevenueMinor: number;
   pendingRevenueMinor: number;
   cardRevenueMinor: number;
@@ -38,9 +32,9 @@ interface EventReportRow {
 }
 
 export default function AdminReportsPage() {
-  const [events, setEvents] = useState<AdminEvent[]>([]);
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("ALL");
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [bookings, setBookings] = useState<EventBooking[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" }>({
     msg: "",
@@ -50,15 +44,14 @@ export default function AdminReportsPage() {
   async function load() {
     setLoading(true);
     try {
-      const [evList, bkList] = await Promise.all([
-        fetchAdminEvents(),
-        fetchAdminBookings(),
-      ]);
-      setEvents(evList);
-      setBookings(bkList);
+      const res = await fetch("/api/events/store?bookings=1", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load event report data.");
+      const data = (await res.json()) as { events: EventItem[]; bookings: EventBooking[] };
+      setEvents(data.events ?? []);
+      setBookings(data.bookings ?? []);
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : "Failed to load reports from backend.",
+        msg: err instanceof Error ? err.message : "Failed to load reports.",
         type: "error",
       });
     } finally {
@@ -71,10 +64,10 @@ export default function AdminReportsPage() {
   }, []);
 
   const eventReports: EventReportRow[] = events.map((ev) => {
-    const evBookings = bookings.filter((b) => b.eventId === ev.id);
+    const evBookings = bookings.filter((b) => b.eventSlug === ev.slug);
     let confirmedTickets = 0;
     let pendingTickets = 0;
-    let cancelledTickets = 0;
+    let rejectedTickets = 0;
     let confirmedRevenueMinor = 0;
     let pendingRevenueMinor = 0;
     let cardRevenueMinor = 0;
@@ -86,7 +79,6 @@ export default function AdminReportsPage() {
         tierId: t.id,
         tierName: t.name,
         priceMinor: t.priceMinor,
-        capacity: t.capacity,
         remaining: t.available,
         confirmedSold: 0,
         pendingSold: 0,
@@ -95,9 +87,9 @@ export default function AdminReportsPage() {
     }
 
     for (const b of evBookings) {
-      const qtySum = b.tickets.length;
-      if (b.status === "CANCELLED" || b.status === "REFUNDED") {
-        cancelledTickets += qtySum;
+      const qtySum = b.lines.reduce((s, l) => s + l.qty, 0);
+      if (b.status === "REJECTED") {
+        rejectedTickets += qtySum;
         continue;
       }
 
@@ -110,30 +102,28 @@ export default function AdminReportsPage() {
         pendingRevenueMinor += b.totalMinor;
       }
 
-      const primaryMethod = b.payments[0]?.method ?? "CARD_GATEWAY";
-      if (primaryMethod === "CARD_GATEWAY") {
+      if (b.paymentMethod === "CARD_SANDBOX") {
         cardRevenueMinor += b.totalMinor;
       } else {
         bankTransferRevenueMinor += b.totalMinor;
       }
 
-      for (const tk of b.tickets) {
-        const row = tierMap.get(tk.tier.id);
+      for (const l of b.lines) {
+        const row = tierMap.get(l.tierId);
         if (row) {
-          if (isConfirmed) row.confirmedSold += 1;
-          else row.pendingSold += 1;
-          row.revenueMinor += tk.tier.priceMinor;
+          if (isConfirmed) row.confirmedSold += l.qty;
+          else row.pendingSold += l.qty;
+          row.revenueMinor += l.lineTotalMinor;
         }
       }
     }
 
     return {
       event: ev,
-      totalCapacity: ev.tiers.reduce((s, t) => s + t.capacity, 0),
       totalRemaining: ev.tiers.reduce((s, t) => s + t.available, 0),
       confirmedTickets,
       pendingTickets,
-      cancelledTickets,
+      rejectedTickets,
       confirmedRevenueMinor,
       pendingRevenueMinor,
       cardRevenueMinor,
@@ -144,9 +134,9 @@ export default function AdminReportsPage() {
   });
 
   const visibleReports =
-    selectedId === "ALL"
+    selectedSlug === "ALL"
       ? eventReports
-      : eventReports.filter((r) => r.event.id === selectedId);
+      : eventReports.filter((r) => r.event.slug === selectedSlug);
 
   const totalConfirmedRev = visibleReports.reduce((s, r) => s + r.confirmedRevenueMinor, 0);
   const totalPendingRev = visibleReports.reduce((s, r) => s + r.pendingRevenueMinor, 0);
@@ -164,7 +154,6 @@ export default function AdminReportsPage() {
       "Event Slug",
       "Tier Name",
       "Price (LKR)",
-      "Capacity",
       "Confirmed Sold",
       "Pending Verify",
       "Remaining",
@@ -179,7 +168,6 @@ export default function AdminReportsPage() {
           r.event.slug,
           `"${t.tierName.replace(/"/g, '""')}"`,
           (t.priceMinor / 100).toFixed(2),
-          String(t.capacity),
           String(t.confirmedSold),
           String(t.pendingSold),
           String(t.remaining),
@@ -193,11 +181,7 @@ export default function AdminReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    const chosenSlug =
-      selectedId === "ALL"
-        ? "all"
-        : events.find((e) => e.id === selectedId)?.slug ?? "event";
-    a.download = `event-sales-report-${chosenSlug}.csv`;
+    a.download = `event-sales-report-${selectedSlug === "ALL" ? "all" : selectedSlug}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -210,18 +194,18 @@ export default function AdminReportsPage() {
             Event Sales &amp; Inventory Reports
           </h1>
           <p className="text-sm text-slate-500">
-            PostgreSQL sales analytics — tier breakdown, remaining capacity, and Card vs Bank Transfer revenue.
+            Check how each event is selling — tier breakdown, remaining tickets, and Card vs Bank Transfer revenue.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
+            value={selectedSlug}
+            onChange={(e) => setSelectedSlug(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
           >
             <option value="ALL">All Events ({events.length})</option>
             {events.map((ev) => (
-              <option key={ev.id} value={ev.id}>
+              <option key={ev.slug} value={ev.slug}>
                 {ev.title}
               </option>
             ))}
@@ -266,7 +250,7 @@ export default function AdminReportsPage() {
         <StatCard
           label="Card Payment Sales"
           value={formatLkr(totalCardRev)}
-          hint="PayHere / Card gateway"
+          hint="Sandbox / Card gateway"
         />
         <StatCard
           label="Bank Transfer Sales"
@@ -286,15 +270,16 @@ export default function AdminReportsPage() {
       ) : (
         <div className="space-y-5">
           {visibleReports.map((r) => {
+            const totalCapacity = r.confirmedTickets + r.pendingTickets + r.totalRemaining;
             const sellThrough =
-              r.totalCapacity > 0
-                ? Math.round(((r.confirmedTickets + r.pendingTickets) / r.totalCapacity) * 100)
+              totalCapacity > 0
+                ? Math.round(((r.confirmedTickets + r.pendingTickets) / totalCapacity) * 100)
                 : 0;
 
             return (
               <section
-                key={r.event.id}
-                className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                key={r.event.slug}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
@@ -307,13 +292,13 @@ export default function AdminReportsPage() {
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {formatDate(r.event.startsAt)} · {r.event.venue}, {r.event.city} ·{" "}
+                      {formatDate(r.event.date)} · {r.event.venue}, {r.event.city} ·{" "}
                       {r.bookingCount} booking(s)
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Link
-                      href="/admin/payments"
+                      href={`/admin/payments`}
                       className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       Verify Payments
@@ -328,6 +313,7 @@ export default function AdminReportsPage() {
                   </div>
                 </div>
 
+                {/* Progress Bar */}
                 <div>
                   <div className="mb-1 flex justify-between text-xs text-slate-600">
                     <span>
@@ -335,7 +321,7 @@ export default function AdminReportsPage() {
                       {r.confirmedTickets}, Pending Verify: {r.pendingTickets})
                     </span>
                     <span>
-                      Remaining: <strong>{r.totalRemaining}</strong> / {r.totalCapacity}
+                      Remaining: <strong>{r.totalRemaining}</strong>
                     </span>
                   </div>
                   <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -346,33 +332,35 @@ export default function AdminReportsPage() {
                   </div>
                 </div>
 
-                <div className="grid gap-3 text-xs sm:grid-cols-4">
+                {/* Revenue Split Row */}
+                <div className="grid gap-3 sm:grid-cols-4 text-xs">
                   <div className="rounded-lg bg-emerald-50 p-3">
-                    <p className="font-medium text-emerald-700">Confirmed Revenue</p>
+                    <p className="text-emerald-700 font-medium">Confirmed Revenue</p>
                     <p className="mt-0.5 text-sm font-bold text-emerald-900">
                       {formatLkr(r.confirmedRevenueMinor)}
                     </p>
                   </div>
                   <div className="rounded-lg bg-amber-50 p-3">
-                    <p className="font-medium text-amber-700">Pending Verification</p>
+                    <p className="text-amber-700 font-medium">Pending Verification</p>
                     <p className="mt-0.5 text-sm font-bold text-amber-900">
                       {formatLkr(r.pendingRevenueMinor)}
                     </p>
                   </div>
                   <div className="rounded-lg bg-sky-50 p-3">
-                    <p className="font-medium text-sky-700">Card Payments</p>
+                    <p className="text-sky-700 font-medium">Card Payments</p>
                     <p className="mt-0.5 text-sm font-bold text-sky-900">
                       {formatLkr(r.cardRevenueMinor)}
                     </p>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="font-medium text-slate-600">Bank Transfers</p>
+                    <p className="text-slate-600 font-medium">Bank Transfers</p>
                     <p className="mt-0.5 text-sm font-bold text-slate-900">
                       {formatLkr(r.bankTransferRevenueMinor)}
                     </p>
                   </div>
                 </div>
 
+                {/* Tier Breakdown Table */}
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
@@ -381,7 +369,7 @@ export default function AdminReportsPage() {
                         <th className="px-4 py-2.5">Unit Price</th>
                         <th className="px-4 py-2.5">Confirmed Sold</th>
                         <th className="px-4 py-2.5">Pending Verify</th>
-                        <th className="px-4 py-2.5">Remaining / Cap</th>
+                        <th className="px-4 py-2.5">Remaining</th>
                         <th className="px-4 py-2.5 text-right">Tier Revenue</th>
                       </tr>
                     </thead>
@@ -397,7 +385,7 @@ export default function AdminReportsPage() {
                             {t.pendingSold}
                           </td>
                           <td className="px-4 py-2.5 font-semibold text-slate-900">
-                            {t.remaining} / {t.capacity}
+                            {t.remaining}
                           </td>
                           <td className="px-4 py-2.5 text-right font-bold text-slate-900">
                             {formatLkr(t.revenueMinor)}
