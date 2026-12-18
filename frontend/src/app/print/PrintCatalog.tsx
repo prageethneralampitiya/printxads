@@ -16,11 +16,16 @@ export function PrintCatalog({ products: initialProducts }: { products: Product[
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
-  // Support deep-linking from homepage categories (e.g. /print?category=Banner+%26+Sticker+Printing)
+  // Support deep-linking from homepage categories & Google SearchAction (?category=... & ?q=...)
   useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get("category");
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get("category");
     if (param && (PRINT_CATEGORIES as readonly string[]).includes(param)) {
       setActiveCategory(param);
+    }
+    const q = params.get("q");
+    if (q) {
+      setSearch(q);
     }
   }, []);
 

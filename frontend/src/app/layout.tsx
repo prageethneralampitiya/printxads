@@ -27,23 +27,43 @@ export const metadata: Metadata = {
     "Print X Sri Lanka",
     "digital printing Sri Lanka",
     "banner printing Sri Lanka",
+    "බැනර්",
     "බැනර් printing",
     "sticker cutting Sri Lanka",
+    "vehicle wrap stickers Sri Lanka",
     "ස්ටිකර් කටින්",
     "name boards Sri Lanka",
     "නාම පුවරු",
+    "3D LED light boards Sri Lanka",
     "light boards Sri Lanka",
+    "ලයිට් බෝඩ්",
+    "label printing Sri Lanka",
+    "waterproof product labels Sri Lanka",
+    "ලේබල්",
+    "visiting cards Sri Lanka",
+    "business cards Sri Lanka",
+    "photo framing Sri Lanka",
+    "ඡායාරූප රාමු",
+    "document printing Sri Lanka",
+    "cover page printing Sri Lanka",
+    "graphic design Sri Lanka",
     "leaflet printing Sri Lanka",
     "අත් පත්‍රිකා",
     "tuition class printing Sri Lanka",
     "PVC card printing Sri Lanka",
-    "photo framing Sri Lanka",
     "online event ticket booking Sri Lanka",
     "wedding e-invitations Sri Lanka",
   ],
   alternates: {
     canonical: "/",
   },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? {
+        verification: {
+          google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+        },
+      }
+    : {}),
   openGraph: {
     type: "website",
     locale: "en_LK",
@@ -89,19 +109,54 @@ const jsonLd = {
       "@type": "LocalBusiness",
       "@id": "https://printxads.lk/#business",
       name: "PRINT X ADS.LK",
+      alternateName: "Print X Sri Lanka",
       url: "https://printxads.lk",
+      logo: "https://printxads.lk/images/hero-main.jpg",
       telephone: "+94701434949",
       email: "hello@printxads.lk",
       image: "https://printxads.lk/images/hero-main.jpg",
       priceRange: "LKR",
+      areaServed: {
+        "@type": "Country",
+        name: "Sri Lanka",
+      },
+      availableLanguage: ["English", "Sinhala", "Tamil"],
+      openingHoursSpecification: [
+        {
+          "@type": "OpeningHoursSpecification",
+          dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+          opens: "09:00",
+          closes: "18:30",
+        },
+      ],
       address: {
         "@type": "PostalAddress",
         addressCountry: "LK",
         addressLocality: "Sri Lanka",
       },
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: "+94701434949",
+        contactType: "customer service",
+        availableLanguage: ["English", "Sinhala", "Tamil"],
+      },
       sameAs: ["https://wa.me/94701434949"],
+      hasOfferCatalog: {
+        "@type": "OfferCatalog",
+        name: "PRINT X ADS.LK Digital Printing & Creative Services",
+        itemListElement: [
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Banner & Sticker Printing (Banners, Name Boards, 3D Light Boards, Vehicle Stickers)" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Label Printing (Waterproof Bottle, Jar & Product Labels)" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Photo Framing & Wall Posters" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Visiting Cards & PVC ID Cards" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Printed Invitations & Wedding E-Invitations" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Document Printing, Photocopy, Leaflets & Tuition Booklets" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Cover Pages" } },
+          { "@type": "Offer", itemOffered: { "@type": "Service", name: "Graphic Designs" } },
+        ],
+      },
       description:
-        "Creative digital printing, banners, sticker cutting, name & light boards, labels, certificates, leaflets, PVC card printing, photocopy, photo framing, online event ticket booking, and custom wedding e-invitations in Sri Lanka.",
+        "Creative digital printing, banners, sticker cutting, name & light boards, label printing, certificates, leaflets, visiting cards, PVC cards, photocopy, photo framing, cover pages, graphic designs, online event ticket booking, and custom wedding e-invitations in Sri Lanka.",
     },
     {
       "@type": "WebSite",
@@ -109,6 +164,41 @@ const jsonLd = {
       url: "https://printxads.lk",
       name: "PRINT X ADS.LK",
       publisher: { "@id": "https://printxads.lk/#business" },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: "https://printxads.lk/print?q={search_term_string}",
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://printxads.lk/#faq",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "What digital printing services does PRINT X ADS.LK offer in Sri Lanka?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "PRINT X ADS.LK specializes in Banner & Sticker Printing, 3D LED Light Boards, Shop Name Boards, Waterproof Label Printing, Photo Framing, Visiting & PVC Cards, Wedding Invitations, Document Printing, Cover Pages, and Graphic Designs across Sri Lanka.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How can I place a custom printing order or get a quotation?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "You can configure your print product online at printxads.lk/print for instant LKR pricing or message our team directly on WhatsApp at +94 70 143 4949.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Do you offer delivery across Sri Lanka?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Yes, we deliver custom printed banners, stickers, labels, visiting cards, frames, and stationery islandwide across Sri Lanka, with pickup also available.",
+          },
+        },
+      ],
     },
   ],
 };

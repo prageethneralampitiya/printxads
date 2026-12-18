@@ -6,10 +6,18 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin", "/checkout", "/account", "/api/"],
+        disallow: [
+          "/admin",
+          "/checkout",
+          "/account",
+          "/api/",
+          "/tickets/",
+          "/invitations/studio",
+          "/studio",
+        ],
       },
     ],
-    sitemap: "https://printxads.lk/sitemap.xml",
-    host: "https://printxads.lk",
+    sitemap: "https://www.printxads.lk/sitemap.xml",
+    host: "https://www.printxads.lk",
   };
 }
