@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Placeholder } from "@/components/Placeholder";
 import { Reveal } from "@/components/Reveal";
 import { useHomeConfig } from "@/lib/home-config";
@@ -70,6 +70,21 @@ export function HomeSections() {
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [stepHovered, setStepHovered] = useState(false);
   const [howTilt, setHowTilt] = useState({ x: 0, y: 0 });
+  const [ecoMobileIdx, setEcoMobileIdx] = useState(0);
+  const ecoTouchStartX = useRef<number | null>(null);
+  const ecoPauseUntilRef = useRef(0);
+
+  // Auto-advance mobile Ecosystem carousel one-by-one horizontally
+  useEffect(() => {
+    const total = config.ecosystemCards.length;
+    if (total <= 1) return;
+    const id = window.setInterval(() => {
+      if (window.innerWidth < 640 && Date.now() > ecoPauseUntilRef.current) {
+        setEcoMobileIdx((prev) => (prev + 1) % total);
+      }
+    }, 3600);
+    return () => window.clearInterval(id);
+  }, [config.ecosystemCards.length]);
 
   useEffect(() => {
     if (stepHovered || config.steps.length <= 1) return;
@@ -143,12 +158,9 @@ export function HomeSections() {
           </div>
         </div>
 
-        <div
-          className={`mt-6 grid grid-cols-1 gap-4 sm:mt-10 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 ${
-            config.ecosystemCards.length >= 5 ? "lg:grid-cols-5 lg:gap-4" : "sm:gap-6 lg:grid-cols-4"
-          }`}
-        >
-          {config.ecosystemCards.map((rawCard, i) => {
+        {/* Mobile (< sm): Smooth One-by-One Auto-Sliding Horizontal Carousel (no vertical stack, no scrollbar) */}
+        {(() => {
+          const resolvedCards = config.ecosystemCards.map((rawCard) => {
             const cTr =
               lang !== "en"
                 ? tr.ecosystemCards[rawCard.id] ??
@@ -157,7 +169,7 @@ export function HomeSections() {
                     ? tr.ecosystemCards["eco-1796407952083"]
                     : undefined)
                 : undefined;
-            const s = cTr
+            return cTr
               ? {
                   ...rawCard,
                   tag: cTr.tag,
@@ -167,62 +179,189 @@ export function HomeSections() {
                   cta: rawCard.cta ? cTr.cta : "",
                 }
               : rawCard;
-            return (
-            <Reveal
-              key={s.id}
-              delay={i * 70}
-              className="glass-panel glow-card group flex w-full flex-col overflow-hidden rounded-2xl border-white/12 bg-[#161522]/90"
-            >
-              <div className="relative overflow-hidden">
-                <Placeholder
-                  src={s.img}
-                  label={s.title}
-                  className="aspect-[16/8.5] w-full border-0 border-b border-white/10 transition-transform duration-500 group-hover:scale-105 sm:aspect-[16/10]"
-                />
-                {/* Soft bottom blend + floating category pill on the image for clean, modern visual hierarchy */}
+          });
+          const total = resolvedCards.length;
+          const safeIdx = total > 0 ? ((ecoMobileIdx % total) + total) % total : 0;
+
+          const goEco = (next: number) => {
+            if (total === 0) return;
+            ecoPauseUntilRef.current = Date.now() + 6000;
+            setEcoMobileIdx(((next % total) + total) % total);
+          };
+
+          return (
+            <>
+              <div className="mt-6 sm:hidden">
                 <div
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16"
-                  style={{
-                    background: "linear-gradient(to top, rgba(22, 21, 34, 0.92) 0%, transparent 100%)",
+                  className="overflow-hidden rounded-2xl"
+                  onTouchStart={(e) => {
+                    ecoTouchStartX.current = e.touches[0]?.clientX ?? null;
+                    ecoPauseUntilRef.current = Date.now() + 6000;
                   }}
-                  aria-hidden="true"
-                />
-                <span className="absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-[#0e0d18]/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-white/90 backdrop-blur-md">
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: s.dot }} />
-                  <span className="truncate">{s.tag}</span>
-                </span>
-                <span
-                  className="pointer-events-none absolute -bottom-10 -right-10 h-28 w-28 rounded-full blur-2xl transition-opacity duration-500 opacity-40 group-hover:opacity-80"
-                  style={{ backgroundColor: s.glow }}
-                  aria-hidden="true"
-                />
-              </div>
-              <div className={`flex flex-1 flex-col p-4 sm:p-5 ${config.ecosystemCards.length >= 5 ? "lg:p-4 xl:p-5" : "lg:p-6"}`}>
-                <h3 className="font-display text-base font-bold leading-snug text-white sm:text-lg lg:text-xl">
-                  {s.title}
-                </h3>
-                {s.subtitle?.trim() && (
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-white/65 sm:text-xs">
-                    {s.subtitle}
-                  </p>
-                )}
-                <p className="mt-2 line-clamp-3 flex-1 text-[11.5px] leading-relaxed text-white/70 sm:mt-2.5 sm:text-xs sm:line-clamp-4">
-                  {s.text}
-                </p>
-                {s.cta?.trim() && (
-                  <Link
-                    href={s.href}
-                    className="mt-3.5 inline-flex items-center gap-1.5 self-start rounded-full border border-[#a799ff]/25 bg-[#5b46f6]/15 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#c4b5fd] transition-colors group-hover:border-[#a799ff]/55 group-hover:bg-[#5b46f6] group-hover:text-white"
+                  onTouchEnd={(e) => {
+                    if (ecoTouchStartX.current === null) return;
+                    const endX = e.changedTouches[0]?.clientX ?? ecoTouchStartX.current;
+                    const dx = endX - ecoTouchStartX.current;
+                    ecoTouchStartX.current = null;
+                    if (Math.abs(dx) > 36) {
+                      goEco(dx < 0 ? safeIdx + 1 : safeIdx - 1);
+                    }
+                  }}
+                >
+                  <div
+                    className="flex transition-transform duration-500 ease-out"
+                    style={{ transform: `translate3d(-${safeIdx * 100}%, 0, 0)` }}
                   >
-                    <span>{s.cta}</span>
-                    <span className="transition-transform group-hover:translate-x-0.5">→</span>
-                  </Link>
+                    {resolvedCards.map((s) => (
+                      <div key={s.id} className="w-full shrink-0">
+                        <div className="glass-panel flex flex-col overflow-hidden rounded-2xl border-white/12 bg-[#161522]/90">
+                          <div className="relative overflow-hidden">
+                            <Placeholder
+                              src={s.img}
+                              label={s.title}
+                              className="aspect-[16/9] w-full border-0 border-b border-white/10"
+                            />
+                            <div
+                              className="pointer-events-none absolute inset-x-0 bottom-0 h-14"
+                              style={{
+                                background: "linear-gradient(to top, rgba(22, 21, 34, 0.92) 0%, transparent 100%)",
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-[#0e0d18]/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-white/90 backdrop-blur-md">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: s.dot }} />
+                              <span className="truncate">{s.tag}</span>
+                            </span>
+                          </div>
+                          <div className="flex flex-col p-4">
+                            <h3 className="font-display text-lg font-bold leading-snug text-white">
+                              {s.title}
+                            </h3>
+                            {s.subtitle?.trim() && (
+                              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-white/65">
+                                {s.subtitle}
+                              </p>
+                            )}
+                            <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-white/75">
+                              {s.text}
+                            </p>
+                            {s.cta?.trim() && (
+                              <Link
+                                href={s.href}
+                                className="mt-4 inline-flex items-center gap-1.5 self-start rounded-full border border-[#a799ff]/30 bg-[#5b46f6]/20 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#c4b5fd] active:scale-95"
+                              >
+                                <span>{s.cta}</span>
+                                <span aria-hidden="true">→</span>
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Clean Mobile Carousel Controls (Prev / Dots / Next) */}
+                {total > 1 && (
+                  <div className="mt-4 flex items-center justify-between px-1">
+                    <button
+                      type="button"
+                      onClick={() => goEco(safeIdx - 1)}
+                      aria-label="Previous service"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-xs text-white/85 active:scale-95"
+                    >
+                      ←
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {resolvedCards.map((s, idx) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => goEco(idx)}
+                          aria-label={`Show ${s.title}`}
+                          className="h-2 rounded-full transition-all duration-300"
+                          style={{
+                            width: idx === safeIdx ? "24px" : "7px",
+                            backgroundColor: idx === safeIdx ? "#a799ff" : "rgba(255,255,255,0.25)",
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => goEco(safeIdx + 1)}
+                      aria-label="Next service"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-xs text-white/85 active:scale-95"
+                    >
+                      →
+                    </button>
+                  </div>
                 )}
               </div>
-            </Reveal>
-            );
-          })}
-        </div>
+
+              {/* Tablet & Desktop (>= sm): Full Multi-Column Grid */}
+              <div
+                className={`mt-10 hidden sm:grid sm:grid-cols-2 sm:gap-5 md:grid-cols-3 ${
+                  resolvedCards.length >= 5 ? "lg:grid-cols-5 lg:gap-4" : "sm:gap-6 lg:grid-cols-4"
+                }`}
+              >
+                {resolvedCards.map((s, i) => (
+                  <Reveal
+                    key={s.id}
+                    delay={i * 70}
+                    className="glass-panel glow-card group flex w-full flex-col overflow-hidden rounded-2xl border-white/12 bg-[#161522]/90"
+                  >
+                    <div className="relative overflow-hidden">
+                      <Placeholder
+                        src={s.img}
+                        label={s.title}
+                        className="aspect-[16/10] w-full border-0 border-b border-white/10 transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <div
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-16"
+                        style={{
+                          background: "linear-gradient(to top, rgba(22, 21, 34, 0.92) 0%, transparent 100%)",
+                        }}
+                        aria-hidden="true"
+                      />
+                      <span className="absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-[#0e0d18]/80 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-white/90 backdrop-blur-md">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: s.dot }} />
+                        <span className="truncate">{s.tag}</span>
+                      </span>
+                      <span
+                        className="pointer-events-none absolute -bottom-10 -right-10 h-28 w-28 rounded-full blur-2xl transition-opacity duration-500 opacity-40 group-hover:opacity-80"
+                        style={{ backgroundColor: s.glow }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className={`flex flex-1 flex-col p-5 ${resolvedCards.length >= 5 ? "lg:p-4 xl:p-5" : "lg:p-6"}`}>
+                      <h3 className="font-display text-lg font-bold leading-snug text-white lg:text-xl">
+                        {s.title}
+                      </h3>
+                      {s.subtitle?.trim() && (
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-white/65">
+                          {s.subtitle}
+                        </p>
+                      )}
+                      <p className="mt-2.5 line-clamp-4 flex-1 text-xs leading-relaxed text-white/70">
+                        {s.text}
+                      </p>
+                      {s.cta?.trim() && (
+                        <Link
+                          href={s.href}
+                          className="mt-4 inline-flex items-center gap-1.5 self-start rounded-full border border-[#a799ff]/25 bg-[#5b46f6]/15 px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#c4b5fd] transition-colors group-hover:border-[#a799ff]/55 group-hover:bg-[#5b46f6] group-hover:text-white"
+                        >
+                          <span>{s.cta}</span>
+                          <span className="transition-transform group-hover:translate-x-0.5">→</span>
+                        </Link>
+                      )}
+                    </div>
+                  </Reveal>
+                ))}
+              </div>
+            </>
+          );
+        })()}
       </section>
 
       {/* How It Works — 3D Tactile Studio Workflow matching Let's Connect */}
