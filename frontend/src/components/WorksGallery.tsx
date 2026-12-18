@@ -36,45 +36,71 @@ function MarqueeRow({
     const el = scrollerRef.current;
     if (!el || repeated.length === 0) return;
 
-    // Start in the middle set so both left and right scrolling wrap cleanly
-    const initTimer = window.requestAnimationFrame(() => {
-      const setWidth = el.scrollWidth / 3;
-      if (setWidth > 0 && el.scrollLeft === 0) {
-        el.scrollLeft = setWidth;
-      }
-    });
+    let setWidth = el.scrollWidth / 3;
+    let floatPos = setWidth > 0 ? setWidth : el.scrollLeft;
+    if (setWidth > 0 && el.scrollLeft === 0) {
+      el.scrollLeft = setWidth;
+    }
 
+    let inView = false;
     let rafId = 0;
     let lastTime = performance.now();
 
+    const measure = () => {
+      setWidth = el.scrollWidth / 3;
+    };
+
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      if (!inView) {
+        rafId = 0;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (!draggingRef.current && el.scrollWidth > 0) {
-        const setWidth = el.scrollWidth / 3;
-        if (setWidth > 0) {
-          const delta = speedPxPerSec * dt;
-          if (direction === "right") {
-            el.scrollLeft -= delta;
-            if (el.scrollLeft <= setWidth * 0.25) {
-              el.scrollLeft += setWidth;
-            }
-          } else {
-            el.scrollLeft += delta;
-            if (el.scrollLeft >= setWidth * 1.75) {
-              el.scrollLeft -= setWidth;
-            }
-          }
+      if (!draggingRef.current && setWidth > 0) {
+        const delta = speedPxPerSec * dt;
+        if (direction === "right") {
+          floatPos -= delta;
+          if (floatPos <= setWidth * 0.25) floatPos += setWidth;
+        } else {
+          floatPos += delta;
+          if (floatPos >= setWidth * 1.75) floatPos -= setWidth;
         }
+        el.scrollLeft = floatPos;
+      } else {
+        floatPos = el.scrollLeft;
       }
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        inView = visible;
+        if (visible) {
+          measure();
+          floatPos = el.scrollLeft || setWidth;
+          if (!rafId) {
+            lastTime = performance.now();
+            rafId = window.requestAnimationFrame(tick);
+          }
+        } else if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      },
+      { rootMargin: "120px 0px" },
+    );
+    io.observe(el);
+
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+
     return () => {
-      window.cancelAnimationFrame(initTimer);
-      window.cancelAnimationFrame(rafId);
+      io.disconnect();
+      ro.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [direction, repeated.length, speedPxPerSec]);
 

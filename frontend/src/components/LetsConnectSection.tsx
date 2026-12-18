@@ -13,6 +13,7 @@ export function LetsConnectSection() {
   const [activeLabel, setActiveLabel] = useState<string | null>(null);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
     const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
@@ -79,6 +80,8 @@ export function LetsConnectSection() {
               <img
                 src="/images/connect-avatar-3d.jpg"
                 alt="PRINT X friendly 3D studio avatar"
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover object-top select-none"
                 draggable={false}
               />

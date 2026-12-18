@@ -89,6 +89,8 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
   const formRef = useRef<HTMLFormElement | null>(null);
   const idempotencyRef = useRef<string>("");
 
+  const isSandboxUi = process.env.NEXT_PUBLIC_PAYMENT_SANDBOX !== "false";
+
   const lines = liveEvent.tiers.map((t) => ({ t, q: qty[t.id] ?? 0 }));
   const count = lines.reduce((n, l) => n + l.q, 0);
   const total = lines.reduce((n, l) => n + l.q * l.t.priceMinor, 0);
@@ -586,27 +588,29 @@ export function TicketPicker({ event: initialEvent }: { event: EventItem & { id?
           >
             {`Pay with Card · ${formatLkr(total)}`}
           </Button>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
-            <span className="text-[11px] text-sky-800">Or simulate locally without leaving site:</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={submitting || count === 0}
-                onClick={() => void runCheckout("SUCCESS")}
-                className="rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-40"
-              >
-                Simulate Success
-              </button>
-              <button
-                type="button"
-                disabled={submitting || count === 0}
-                onClick={() => void runCheckout("FAILED")}
-                className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
-              >
-                Simulate Failure
-              </button>
+          {isSandboxUi && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 text-xs text-sky-900">
+              <span className="text-[11px] text-sky-800">Or simulate locally without leaving site:</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={submitting || count === 0}
+                  onClick={() => void runCheckout("SUCCESS")}
+                  className="rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-40"
+                >
+                  Simulate Success
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || count === 0}
+                  onClick={() => void runCheckout("FAILED")}
+                  className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                >
+                  Simulate Failure
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : (
         <Button

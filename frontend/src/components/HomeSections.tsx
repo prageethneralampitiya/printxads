@@ -80,6 +80,7 @@ export function HomeSections() {
   }, [stepHovered, config.steps.length]);
 
   const handleHowPointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "touch") return;
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
     const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
@@ -133,6 +134,8 @@ export function HomeSections() {
                 src="/images/sitting-man-3d.png"
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 className="pointer-events-none absolute -top-[82px] right-1 z-20 hidden h-[142px] w-auto select-none drop-shadow-[0_12px_18px_rgba(0,0,0,0.65)] md:block lg:-top-[92px] lg:right-2 lg:h-[160px]"
               />
@@ -259,6 +262,8 @@ export function HomeSections() {
                 <img
                   src="/images/how-it-works-man-3d.png"
                   alt="3D PRINT X creative designer presenting the printing steps"
+                  loading="lazy"
+                  decoding="async"
                   className="relative z-10 h-auto w-full select-none object-contain drop-shadow-[0_20px_35px_rgba(0,0,0,0.55)]"
                   draggable={false}
                 />

@@ -18,8 +18,8 @@ interface Flake {
 }
 
 /**
- * Gentle, festive December snowfall overlay controlled via Admin -> Customize (snowEffectEnabled).
- * Automatically hides on /admin pages and respects prefers-reduced-motion.
+ * Lightweight, festive December snowfall overlay controlled via Admin -> Customize (snowEffectEnabled).
+ * Optimized for mobile (dpr=1, fewer flakes, zero per-frame gradient allocations on phones) and pauses when tab is hidden.
  */
 export function SnowfallEffect() {
   const { snowEffectEnabled } = useHomeConfig();
@@ -39,53 +39,59 @@ export function SnowfallEffect() {
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    let isMobile = width < 768;
+    let dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      isMobile = width < 768;
+      dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
 
-    const flakeCount = width < 640 ? 44 : 82;
+    const flakeCount = isMobile ? 28 : 72;
     const flakes: Flake[] = Array.from({ length: flakeCount }, (_, i) => {
-      // 3 depth tiers: distant tiny, mid crisp, occasional soft bokeh foreground flake
-      const tier = i % 10 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
-      const r = tier === 2 ? 3.2 + Math.random() * 2.2 : tier === 1 ? 1.8 + Math.random() * 1.4 : 0.9 + Math.random() * 1.0;
+      const tier = !isMobile && i % 10 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
+      const r =
+        tier === 2
+          ? 3.0 + Math.random() * 2.0
+          : tier === 1
+            ? 1.7 + Math.random() * 1.3
+            : 0.9 + Math.random() * 1.0;
       return {
         x: Math.random() * width,
         y: Math.random() * height,
         r,
-        vy: tier === 2 ? 42 + Math.random() * 24 : tier === 1 ? 28 + Math.random() * 18 : 16 + Math.random() * 14,
-        vx: (Math.random() - 0.5) * 12,
-        swayAmp: 10 + Math.random() * 18,
-        swayFreq: 0.5 + Math.random() * 0.9,
+        vy: tier === 2 ? 40 + Math.random() * 22 : tier === 1 ? 26 + Math.random() * 16 : 16 + Math.random() * 14,
+        vx: (Math.random() - 0.5) * 10,
+        swayAmp: 9 + Math.random() * 16,
+        swayFreq: 0.5 + Math.random() * 0.85,
         phase: Math.random() * Math.PI * 2,
-        alpha: tier === 2 ? 0.55 + Math.random() * 0.25 : tier === 1 ? 0.6 + Math.random() * 0.3 : 0.32 + Math.random() * 0.3,
+        alpha: tier === 2 ? 0.5 + Math.random() * 0.25 : tier === 1 ? 0.55 + Math.random() * 0.3 : 0.32 + Math.random() * 0.28,
         soft: tier === 2,
       };
     });
 
-    // Subtle wind nudge from mouse horizontal position
     let windTarget = 0;
     let windCurrent = 0;
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      windTarget = ((e.clientX / Math.max(1, width)) - 0.5) * 28;
+      windTarget = (e.clientX / Math.max(1, width) - 0.5) * 26;
     };
-
-    window.addEventListener("resize", resize, { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
 
     let rafId = 0;
     let lastTs = performance.now();
     let elapsed = 0;
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
       elapsed += dt;
@@ -107,13 +113,13 @@ export function SnowfallEffect() {
         else if (f.x < -f.r * 3) f.x = width + f.r * 3;
 
         if (f.soft) {
-          const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 2.1);
+          const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 2);
           grad.addColorStop(0, `rgba(255, 255, 255, ${f.alpha})`);
           grad.addColorStop(0.5, `rgba(224, 242, 254, ${f.alpha * 0.45})`);
           grad.addColorStop(1, "rgba(255, 255, 255, 0)");
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(f.x, f.y, f.r * 2.1, 0, Math.PI * 2);
+          ctx.arc(f.x, f.y, f.r * 2, 0, Math.PI * 2);
           ctx.fill();
         } else {
           ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
@@ -126,12 +132,23 @@ export function SnowfallEffect() {
       rafId = window.requestAnimationFrame(tick);
     };
 
+    const onVisibility = () => {
+      if (!document.hidden && !rafId) {
+        lastTs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener("resize", resize, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [active]);
 

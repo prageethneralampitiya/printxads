@@ -30,16 +30,25 @@ export function Footer() {
     if (!el || cards.length === 0) return;
 
     floatPosRef.current = el.scrollLeft;
+    let half = el.scrollWidth / 2;
+    let inView = false;
     let rafId = 0;
     let lastTs = performance.now();
     const speedPxPerSec = 42;
 
+    const measure = () => {
+      half = el.scrollWidth / 2;
+    };
+
     const tick = (now: number) => {
+      if (!inView) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
       if (!pausedRef.current && !dragStateRef.current.active) {
-        const half = el.scrollWidth / 2;
         if (half > 0) {
           floatPosRef.current += speedPxPerSec * dt;
           if (floatPosRef.current >= half) {
@@ -53,8 +62,34 @@ export function Footer() {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        inView = visible;
+        if (visible) {
+          measure();
+          floatPosRef.current = el.scrollLeft;
+          if (!rafId) {
+            lastTs = performance.now();
+            rafId = window.requestAnimationFrame(tick);
+          }
+        } else if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      },
+      { rootMargin: "120px 0px" },
+    );
+    io.observe(el);
+
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+
+    return () => {
+      io.disconnect();
+      ro.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [cards.length]);
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -138,6 +173,8 @@ export function Footer() {
                       <img
                         src={card.imageUrl || "/images/hero-main.jpg"}
                         alt={card.name}
+                        loading="lazy"
+                        decoding="async"
                         draggable={false}
                         className="h-full w-full object-cover"
                       />

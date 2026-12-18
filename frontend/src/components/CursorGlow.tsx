@@ -7,7 +7,7 @@ const HALF = GLOW_SIZE / 2;
 
 /**
  * Focused, vivid, silky-smooth cursor glow following the mouse pointer.
- * Uses frame-rate-independent exponential damping and direct DOM transforms (zero React re-renders).
+ * Zero-overhead on mobile (only activates on mouse movement) and sleeps automatically when settled.
  */
 export function CursorGlow() {
   const glowRef = useRef<HTMLDivElement>(null);
@@ -17,21 +17,49 @@ export function CursorGlow() {
     const el = glowRef.current;
     if (!el) return;
 
-    const target = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-    const current = { x: target.x, y: target.y };
+    const target = { x: 0, y: 0 };
+    const current = { x: 0, y: 0 };
     let visible = false;
     let rafId = 0;
-    let lastTs = performance.now();
+    let lastTs = 0;
+
+    const tick = (now: number) => {
+      const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 0.016;
+      lastTs = now;
+
+      const ease = 1 - Math.exp(-8.5 * dt);
+      current.x += (target.x - current.x) * ease;
+      current.y += (target.y - current.y) * ease;
+
+      el.style.transform = `translate3d(${(current.x - HALF).toFixed(2)}px, ${(current.y - HALF).toFixed(2)}px, 0)`;
+
+      // Stop RAF loop once settled within 0.3px so CPU stays at 0% when mouse is idle
+      if (Math.abs(target.x - current.x) > 0.3 || Math.abs(target.y - current.y) > 0.3) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+        lastTs = 0;
+      }
+    };
+
+    const startLoop = () => {
+      if (!rafId) {
+        lastTs = 0;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
 
     const updatePos = (x: number, y: number) => {
       target.x = x;
       target.y = y;
       if (!visible) {
-        current.x = target.x;
-        current.y = target.y;
+        current.x = x;
+        current.y = y;
+        el.style.transform = `translate3d(${(x - HALF).toFixed(2)}px, ${(y - HALF).toFixed(2)}px, 0)`;
         visible = true;
         el.style.opacity = "1";
       }
+      startLoop();
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -39,38 +67,22 @@ export function CursorGlow() {
       updatePos(e.clientX, e.clientY);
     };
 
-    const onMouseMove = (e: MouseEvent) => {
-      updatePos(e.clientX, e.clientY);
-    };
-
     const onLeave = () => {
       visible = false;
       el.style.opacity = "0";
-    };
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
-
-      // Silky frame-rate-independent smoothing
-      const ease = 1 - Math.exp(-8.5 * dt);
-      current.x += (target.x - current.x) * ease;
-      current.y += (target.y - current.y) * ease;
-
-      el.style.transform = `translate3d(${(current.x - HALF).toFixed(2)}px, ${(current.y - HALF).toFixed(2)}px, 0)`;
-      rafId = window.requestAnimationFrame(tick);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
     document.addEventListener("mouseleave", onLeave);
-    rafId = window.requestAnimationFrame(tick);
 
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseleave", onLeave);
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -78,7 +90,7 @@ export function CursorGlow() {
     <div
       ref={glowRef}
       aria-hidden="true"
-      className="pointer-events-none fixed left-0 top-0 z-[60] rounded-full opacity-0 blur-2xl transition-opacity duration-500 will-change-transform mix-blend-screen"
+      className="pointer-events-none fixed left-0 top-0 z-[60] hidden rounded-full opacity-0 blur-2xl transition-opacity duration-500 will-change-transform mix-blend-screen md:block"
       style={{
         width: `${GLOW_SIZE}px`,
         height: `${GLOW_SIZE}px`,
