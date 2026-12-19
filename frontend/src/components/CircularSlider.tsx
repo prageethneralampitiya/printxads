@@ -66,23 +66,23 @@ export function CircularSlider() {
     scrollToSlide(currentIndexRef.current + 1);
   }, [scrollToSlide]);
 
-  // Sticky scroll-driven slide synchronization (desktop >= 768px) & gentle auto-advance on mobile
+  // Sticky scroll-driven slide synchronization (mobile & desktop)
   useEffect(() => {
     let rafId = 0;
 
     const syncFromScroll = () => {
       rafId = 0;
-      if (window.innerWidth < 768) return;
       if (Date.now() < lockScrollSyncUntilRef.current) return;
       const el = containerRef.current;
       if (!el) return;
 
       const rect = el.getBoundingClientRect();
-      const stickyHeight = window.innerHeight - HEADER_OFFSET_PX;
+      const headerOffset = window.innerWidth >= 1024 ? 56 : 64;
+      const stickyHeight = window.innerHeight - headerOffset;
       const totalScrollable = rect.height - stickyHeight;
       if (totalScrollable <= 0) return;
 
-      const scrolled = HEADER_OFFSET_PX - rect.top;
+      const scrolled = headerOffset - rect.top;
       const progress = Math.max(0, Math.min(0.9999, scrolled / totalScrollable));
       const targetIdx = Math.floor(progress * slides.length);
 
@@ -101,16 +101,8 @@ export function CircularSlider() {
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
 
-    // On mobile (< 768px), auto-rotate gently so users never get stuck in a 340vh scroll trap
-    const mobileTimer = window.setInterval(() => {
-      if (window.innerWidth < 768 && slides.length > 1) {
-        activateSlide(currentIndexRef.current + 1);
-      }
-    }, 3600);
-
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
-      window.clearInterval(mobileTimer);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
@@ -142,7 +134,8 @@ export function CircularSlider() {
       ref={containerRef}
       id="circular-showcase"
       aria-label="Circular Slider Showcase"
-      className="relative w-full md:h-[340vh]"
+      className="relative w-full"
+      style={{ height: "340vh" }}
     >
       <style>{`
         .px-slider-stage {
@@ -334,11 +327,11 @@ export function CircularSlider() {
         }
       `}</style>
 
-      {/* Compact non-sticky slider on mobile (zero stuck scroll), full sticky stage on desktop */}
-      <div className="relative flex min-h-[430px] w-full flex-col overflow-hidden shadow-xl md:sticky md:top-14 md:z-20 md:h-[calc(100dvh-3.5rem)]">
+      {/* Sticky scroll-driven stage on both mobile & desktop */}
+      <div className="sticky top-16 z-20 flex h-[calc(100dvh-4rem)] w-full flex-col overflow-hidden shadow-xl lg:top-14 lg:h-[calc(100dvh-3.5rem)]">
         {/* Hero Slider Stage */}
         <div
-          className={`px-slider-stage flex-1 py-12 md:py-8 ${isTransitioning ? "is-transitioning" : ""}`}
+          className={`px-slider-stage flex-1 ${isTransitioning ? "is-transitioning" : ""}`}
           style={{ background: current.radialBg }}
         >
           {/* Curved Accent Circle Overlay */}
@@ -377,41 +370,6 @@ export function CircularSlider() {
                 {current.subtitle}
               </p>
             </div>
-          </div>
-
-          {/* Mobile quick tap controls (dots + prev/next) */}
-          <div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 md:hidden">
-            <button
-              type="button"
-              onClick={() => activateSlide(currentIndex - 1)}
-              aria-label="Previous slide"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/30 text-xs text-white backdrop-blur-md active:scale-95"
-            >
-              ←
-            </button>
-            <div className="flex items-center gap-1.5">
-              {slides.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => activateSlide(idx)}
-                  aria-label={`Show ${s.title}`}
-                  className="h-2 rounded-full transition-all"
-                  style={{
-                    width: idx === currentIndex ? "22px" : "7px",
-                    backgroundColor: idx === currentIndex ? "#ffffff" : "rgba(255,255,255,0.4)",
-                  }}
-                />
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => activateSlide(currentIndex + 1)}
-              aria-label="Next slide"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/30 text-xs text-white backdrop-blur-md active:scale-95"
-            >
-              →
-            </button>
           </div>
         </div>
       </div>

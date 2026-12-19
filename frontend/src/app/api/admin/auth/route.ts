@@ -28,6 +28,7 @@ export async function GET() {
       try {
         const res = await fetch(`${API_BASE}/auth/me`, {
           cache: "no-store",
+          signal: AbortSignal.timeout(2500),
           headers: {
             Cookie: `${STAFF_COOKIE_NAME}=${staffToken}`,
           },
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
     try {
       backendRes = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
+        signal: AbortSignal.timeout(2500),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });

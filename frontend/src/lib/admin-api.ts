@@ -56,6 +56,7 @@ export async function fetchStaffMe() {
   const res = await fetch("/api/admin/auth", {
     credentials: "include",
     cache: "no-store",
+    signal: AbortSignal.timeout(4500),
   });
   const data = (await res.json().catch(() => ({}))) as { user?: StaffUser; error?: string };
   if (!res.ok || !data.user) {
